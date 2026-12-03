@@ -1,0 +1,46 @@
+name: probe-gvisor
+
+# Manual only. Answers one question: can gVisor (runsc) run on a free GitHub-hosted runner,
+# directly and inside a privileged container (the situation of a kind node)?
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Runner facts
+        run: |
+          uname -r; nproc; free -m | sed -n 1,2p
+          df -h / /mnt 2>/dev/null
+          docker info --format 'docker root: {{.DockerRootDir}}, cgroup: {{.CgroupVersion}}, driver: {{.Driver}}'
+          docker system df | head -5
+
+      - name: Install runsc (official release, checksum verified)
+        run: |
+          set -e
+          base=https://storage.googleapis.com/gvisor/releases/release/latest/x86_64
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/runsc" -O "$base/runsc.sha512"
+          sha512sum -c runsc.sha512
+          chmod +x runsc
+          sudo mv runsc /usr/local/bin/runsc
+          runsc --version | head -2
+
+      - name: runsc directly on the runner (systrap, no KVM)
+        run: |
+          sudo runsc --platform=systrap --network=none --ignore-cgroups do uname -a || echo "DIRECT FAILED: $?"
+
+      - name: runsc inside a privileged container (what a kind node is)
+        run: |
+          docker run --rm --privileged -v /usr/local/bin/runsc:/usr/local/bin/runsc:ro debian:bookworm-slim \
+            runsc --platform=systrap --network=none --ignore-cgroups do uname -a || echo "NESTED FAILED: $?"
+
+      - name: KVM and nested virtualization availability (informational)
+        run: |
+          ls -l /dev/kvm 2>&1 || true
+          grep -cE 'vmx|svm' /proc/cpuinfo || true
