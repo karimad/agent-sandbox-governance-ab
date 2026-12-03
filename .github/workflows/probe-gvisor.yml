@@ -25,20 +25,22 @@ jobs:
           set -e
           base=https://storage.googleapis.com/gvisor/releases/release/latest/x86_64
           cd "$RUNNER_TEMP"
-          curl -fsSLO "$base/runsc" -O "$base/runsc.sha512"
-          sha512sum -c runsc.sha512
-          chmod +x runsc
-          sudo mv runsc /usr/local/bin/runsc
-          runsc --version | head -2
+          curl -fsSLO "$base/gvisor.tar.zstd" -O "$base/gvisor.tar.zstd.sha512"
+          sha512sum -c gvisor.tar.zstd.sha512
+          command -v zstd >/dev/null || sudo apt-get install -y -qq zstd
+          sudo mkdir -p /opt/gvisor
+          sudo tar --zstd -xf gvisor.tar.zstd -C /opt/gvisor
+          ls -R /opt/gvisor | head -20
+          /opt/gvisor/runsc --version | head -2
 
       - name: runsc directly on the runner (systrap, no KVM)
         run: |
-          sudo runsc --platform=systrap --network=none --ignore-cgroups do uname -a || echo "DIRECT FAILED: $?"
+          sudo /opt/gvisor/runsc --platform=systrap --network=none --ignore-cgroups do uname -a || echo "DIRECT FAILED: $?"
 
       - name: runsc inside a privileged container (what a kind node is)
         run: |
-          docker run --rm --privileged -v /usr/local/bin/runsc:/usr/local/bin/runsc:ro debian:bookworm-slim \
-            runsc --platform=systrap --network=none --ignore-cgroups do uname -a || echo "NESTED FAILED: $?"
+          docker run --rm --privileged -v /opt/gvisor:/opt/gvisor:ro debian:bookworm-slim \
+            /opt/gvisor/runsc --platform=systrap --network=none --ignore-cgroups do uname -a || echo "NESTED FAILED: $?"
 
       - name: KVM and nested virtualization availability (informational)
         run: |
