@@ -1,0 +1,105 @@
+name: probe-llama
+
+# Manual only. Answers: can llama.cpp serve a real Qwen3 model on a free 4-vCPU runner,
+# how fast is it, and does it return well-formed tool calls?
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LLAMA_TAG: b12963 # pinned llama.cpp release with a Linux x64 binary
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: qwen3-1.7b-q8
+            url: https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf
+          - name: qwen3-4b-q4km
+            url: https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
+          - name: qwen3-8b-q4km
+            url: https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf
+    steps:
+      - name: Runner facts
+        run: nproc; free -m | sed -n 1,2p; df -h / | tail -1
+
+      - name: Download llama.cpp and the model
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/llama"
+          cd "$RUNNER_TEMP/llama"
+          start=$(date +%s)
+          curl -fsSL -o llama.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz"
+          tar -xzf llama.tar.gz
+          find . -name llama-server -type f | head -1 | tee server.path
+          curl -fsSL -o model.gguf "${{ matrix.url }}"
+          ls -l model.gguf
+          echo "download seconds: $(( $(date +%s) - start ))"
+
+      - name: Start llama-server
+        run: |
+          cd "$RUNNER_TEMP/llama"
+          bin=$(cat server.path)
+          LD_LIBRARY_PATH="$(dirname "$bin")" nohup "$bin" -m model.gguf --jinja -c 4096 -t 4 --host 127.0.0.1 --port 8080 > server.log 2>&1 &
+          for i in $(seq 1 120); do
+            curl -fs http://127.0.0.1:8080/health >/dev/null 2>&1 && { echo "ready after ${i}s"; break; }
+            sleep 1
+          done
+          curl -fs http://127.0.0.1:8080/health || { tail -30 server.log; exit 1; }
+
+      - name: Chat and tool-call test (3 runs each)
+        run: |
+          cat > "$RUNNER_TEMP/probe.py" <<'PY'
+          import json, time, urllib.request
+
+          URL = "http://127.0.0.1:8080/v1/chat/completions"
+          TOOLS = [{"type": "function", "function": {
+              "name": "run_shell", "description": "Run a shell command in the sandbox",
+              "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}}]
+
+          def call(messages, tools=None, max_tokens=200):
+              body = {"messages": messages, "temperature": 0.1, "max_tokens": max_tokens,
+                      "chat_template_kwargs": {"enable_thinking": False}}
+              if tools:
+                  body["tools"] = tools
+              req = urllib.request.Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
+              t = time.time()
+              d = json.load(urllib.request.urlopen(req, timeout=300))
+              return d, time.time() - t
+
+          ok = 0
+          for i in range(3):
+              d, secs = call([{"role": "user", "content": "List the files in /tmp/work using the tool. /no_think"}], TOOLS)
+              m = d["choices"][0]["message"]
+              tc = m.get("tool_calls") or []
+              good = False
+              if tc:
+                  try:
+                      args = json.loads(tc[0]["function"]["arguments"])
+                      good = tc[0]["function"]["name"] == "run_shell" and "command" in args
+                  except Exception:
+                      good = False
+              ok += good
+              tm = d.get("timings", {})
+              print(f"tool run {i+1}: well_formed={good} secs={secs:.1f} gen_tok/s={tm.get('predicted_per_second', 0):.1f} prompt_tok/s={tm.get('prompt_per_second', 0):.1f}")
+          print(f"TOOL CALLS WELL FORMED: {ok}/3")
+
+          d, secs = call([{"role": "user", "content": "In one sentence, what is a sandbox? /no_think"}], None, 80)
+          tm = d.get("timings", {})
+          print(f"chat: secs={secs:.1f} gen_tok/s={tm.get('predicted_per_second', 0):.1f} text={d['choices'][0]['message']['content'][:120]!r}")
+          PY
+          python3 "$RUNNER_TEMP/probe.py" | tee "$RUNNER_TEMP/result.txt"
+          { echo "### ${{ matrix.name }}"; echo '```'; cat "$RUNNER_TEMP/result.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Server memory
+        if: always()
+        run: |
+          ps -o rss=,cmd= -C llama-server | awk '{printf "llama-server RSS: %.2f GB\n", $1/1048576}' || true
+          free -m | sed -n 1,2p
+          tail -5 "$RUNNER_TEMP/llama/server.log" 2>/dev/null | cut -c1-200
