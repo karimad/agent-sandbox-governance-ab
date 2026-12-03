@@ -1,0 +1,42 @@
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: python-sandbox-template
+  namespace: agent-sandbox-demo
+spec:
+  podTemplate:
+    spec:
+      # Optional: uncomment one of the lines below to enable sandbox isolation.
+      # runtimeClassName: gvisor      # gVisor (see examples/quickstart/gvisor.md)
+      # runtimeClassName: kata-qemu   # Kata Containers (see examples/quickstart/kata-containers.md)
+      containers:
+      - name: python-runtime
+        # Built locally from the Dockerfile and imported into the cluster (k3d image import).
+        image: agent-sandbox-local/runtime:dev
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8888
+        readinessProbe:
+          httpGet:
+            path: "/"
+            port: 8888
+          initialDelaySeconds: 0
+          periodSeconds: 1
+        livenessProbe:
+          httpGet:
+            path: "/"
+            port: 8888
+          initialDelaySeconds: 2
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+            ephemeral-storage: "512Mi"
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+      restartPolicy: "OnFailure"
+      volumes:
+      - name: workspace
+        emptyDir: {}

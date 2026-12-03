@@ -1,0 +1,48 @@
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: python-sandbox-template-agt-smoke-test
+  namespace: agent-sandbox-demo
+spec:
+  podTemplate:
+    spec:
+      containers:
+      - name: python-runtime
+        image: registry.k8s.io/agent-sandbox/python-runtime-sandbox:v1.0.2
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8888
+        readinessProbe:
+          httpGet:
+            path: "/"
+            port: 8888
+          initialDelaySeconds: 0
+          periodSeconds: 1
+        livenessProbe:
+          httpGet:
+            path: "/"
+            port: 8888
+          initialDelaySeconds: 2
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+            ephemeral-storage: "512Mi"
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+      restartPolicy: "OnFailure"
+      volumes:
+      - name: workspace
+        emptyDir: {}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: python-sandbox-warmpool-agt-smoke-test
+  namespace: agent-sandbox-demo
+spec:
+  replicas: 1
+  sandboxTemplateRef:
+    name: python-sandbox-template-agt-smoke-test

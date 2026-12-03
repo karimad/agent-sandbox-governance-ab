@@ -1,0 +1,37 @@
+# The sandbox NetworkPolicy admits ingress from pods labelled app=sandbox-router in
+# agent-sandbox-system. Labels are free for anyone who can create a pod there, so this
+# policy allows that label only on pods created by the ReplicaSet controller (i.e. the
+# router Deployment), and stops it being added to an existing pod.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: sandbox-router-label-lock
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+  matchConditions:
+  - name: carries-router-label
+    expression: "has(object.metadata.labels) && 'app' in object.metadata.labels && object.metadata.labels['app'] == 'sandbox-router'"
+  validations:
+  - expression: >-
+      request.operation == 'CREATE'
+      ? request.userInfo.username == 'system:serviceaccount:kube-system:replicaset-controller'
+      : (has(oldObject.metadata.labels) && 'app' in oldObject.metadata.labels && oldObject.metadata.labels['app'] == 'sandbox-router')
+    message: "the app=sandbox-router label is reserved for the sandbox-router Deployment"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: sandbox-router-label-lock
+spec:
+  policyName: sandbox-router-label-lock
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: agent-sandbox-system

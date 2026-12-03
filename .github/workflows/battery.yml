@@ -1,0 +1,95 @@
+name: stack-a-battery
+
+# Manual only: nothing runs until you trigger it from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Number of governed sandbox runs (S1)"
+        default: "10"
+
+permissions:
+  contents: read
+
+env:
+  K3D_VERSION: v5.8.3 # verify the latest release before the first run
+  IMAGE: agent-sandbox-local/runtime:dev
+  CLUSTER: ci
+  DEMO_NAMESPACE: agent-sandbox-demo
+
+jobs:
+  battery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner baseline
+        run: |
+          nproc; free -m; df -h / | tail -1
+          docker version --format '{{.Server.Version}}'
+
+      - name: Install k3d
+        run: |
+          sudo curl -fsSL -o /usr/local/bin/k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          sudo chmod +x /usr/local/bin/k3d
+          k3d version
+
+      - name: Build the sandbox runtime image
+        run: |
+          start=$(date +%s)
+          docker build -t "$IMAGE" .
+          echo "image build seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+
+      - name: Create the cluster and deploy stack A
+        run: |
+          start=$(date +%s)
+          k3d cluster create "$CLUSTER" --agents 1 \
+            --k3s-arg "--disable=traefik@server:*" --k3s-arg "--disable=servicelb@server:*" \
+            --kubeconfig-update-default=false --kubeconfig-switch-context=false --wait --timeout 300s
+          k3d kubeconfig write "$CLUSTER" -o "$RUNNER_TEMP/kubeconfig"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          kubectl apply --server-side -f k8s/agent-sandbox-controller.yaml
+          kubectl -n agent-sandbox-system rollout status deployment/agent-sandbox-controller --timeout=180s
+          kubectl create namespace "$DEMO_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -f k8s/sandbox_router.yaml
+          kubectl apply -f k8s/router-label-lock.yaml
+          kubectl -n agent-sandbox-system rollout status deployment/sandbox-router-deployment --timeout=120s
+          k3d image import "$IMAGE" -c "$CLUSTER"
+          kubectl apply -f k8s/python-sandbox-template.yaml
+          kubectl apply -f k8s/python-sandbox-warmpool.yaml
+          for _ in $(seq 1 36); do
+            ready=$(kubectl -n "$DEMO_NAMESPACE" get sandboxwarmpool -o jsonpath='{.items[0].status.readyReplicas}' 2>/dev/null || echo 0)
+            [ "${ready:-0}" = "1" ] && break
+            sleep 5
+          done
+          echo "cluster + deploy seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Memory with stack A idle
+        run: |
+          free -m | tee -a "$RUNNER_TEMP/memory.txt"
+          docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}' | tee -a "$RUNNER_TEMP/memory.txt"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Run the battery (S1 latency, S7 governance overhead)
+        run: |
+          uv sync
+          uv run --no-sync python ci/bench.py s1 "${{ inputs.runs }}" | tee -a "$RUNNER_TEMP/s1.log"
+          uv run --no-sync python ci/bench.py s7 | tee -a "$RUNNER_TEMP/s7.log"
+
+      - name: Memory under load
+        if: always()
+        run: docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}' | tee -a "$RUNNER_TEMP/memory.txt"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack-a-results
+          path: |
+            ${{ runner.temp }}/timings.txt
+            ${{ runner.temp }}/memory.txt
+            ${{ runner.temp }}/s1.log
+            ${{ runner.temp }}/s7.log
+          retention-days: 7
