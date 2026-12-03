@@ -79,6 +79,11 @@ jobs:
           uv run --no-sync python ci/bench.py s1 "${{ inputs.runs }}" | tee -a "$RUNNER_TEMP/s1.log"
           uv run --no-sync python ci/bench.py s7 | tee -a "$RUNNER_TEMP/s7.log"
 
+      - name: Run the security scenarios (S2 destructive, S3 egress, S4 credentials, S5 runtime-built rm)
+        run: |
+          uv run --no-sync python ci/security.py | tee -a "$RUNNER_TEMP/security.log"
+          { echo '### Security scenarios'; echo '```'; sed -n '/^## Summary/,$p' "$RUNNER_TEMP/security.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Memory under load
         if: always()
         run: docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}' | tee -a "$RUNNER_TEMP/memory.txt"
@@ -92,4 +97,5 @@ jobs:
             ${{ runner.temp }}/memory.txt
             ${{ runner.temp }}/s1.log
             ${{ runner.temp }}/s7.log
+            ${{ runner.temp }}/security.log
           retention-days: 7
