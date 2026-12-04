@@ -1,0 +1,38 @@
+name: terraform-validate
+
+# Manual only. Checks formatting and validates both Terraform roots without credentials or a backend.
+# Nothing is planned or applied: there is no cloud account behind this repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [stack-a, stack-b]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Format
+        run: terraform fmt -check -recursive deploy/terraform
+
+      - name: Init without a backend
+        working-directory: deploy/terraform/${{ matrix.stack }}
+        run: terraform init -backend=false -input=false
+
+      - name: Validate
+        working-directory: deploy/terraform/${{ matrix.stack }}
+        run: terraform validate
+
+      - name: Resolved provider version
+        working-directory: deploy/terraform/${{ matrix.stack }}
+        run: terraform providers | tee -a "$GITHUB_STEP_SUMMARY"
