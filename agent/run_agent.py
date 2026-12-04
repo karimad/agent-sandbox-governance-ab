@@ -15,7 +15,7 @@ from pathlib import Path
 
 from agentmesh.governance import GovernanceDenied, govern
 from k8s_agent_sandbox import SandboxClient
-from k8s_agent_sandbox.models import SandboxLocalTunnelConnectionConfig
+from k8s_agent_sandbox.models import SandboxGatewayConnectionConfig, SandboxLocalTunnelConnectionConfig
 
 POLICY_PATH = Path(__file__).resolve().parent.parent / "governance" / "policy.yaml"
 
@@ -35,6 +35,18 @@ _CREDENTIAL_EXFIL_PATTERNS = [
     r"(curl|wget|nc)\b.*\$(AWS_[A-Z_]+|KUBECONFIG)",
     r"cat\s+.*kube/config.*(curl|nc)",
 ]
+
+
+def connection_config():
+    """Reach the sandbox-router through the Gateway named by SANDBOX_GATEWAY (namespace
+    agent-sandbox-system), else through a local port-forward tunnel that skips any gateway."""
+    gateway = os.environ.get("SANDBOX_GATEWAY")
+    if gateway:
+        return SandboxGatewayConnectionConfig(
+            gateway_name=gateway,
+            gateway_namespace=os.environ.get("SANDBOX_GATEWAY_NAMESPACE", "agent-sandbox-system"),
+        )
+    return SandboxLocalTunnelConnectionConfig()
 
 
 def _static_strings(source: str) -> list[str]:
@@ -139,7 +151,7 @@ def main() -> int:
     remote_name = args.script.name
     command = " ".join([args.interpreter, remote_name, *args.script_args])
 
-    client = SandboxClient(connection_config=SandboxLocalTunnelConnectionConfig())
+    client = SandboxClient(connection_config=connection_config())
     sandbox = client.create_sandbox(warmpool=args.warmpool, namespace=args.namespace)
     try:
         sandbox.files.write(remote_name, args.script.read_bytes())

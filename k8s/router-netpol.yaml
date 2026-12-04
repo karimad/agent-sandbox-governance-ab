@@ -1,0 +1,28 @@
+# The router accepts traffic on its proxy port only from the Envoy proxy pods of sandbox-gateway.
+# Any other pod that calls sandbox-router-svc directly is dropped. Health and metrics ports stay
+# open because the kubelet probes them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-router-ingress
+  namespace: agent-sandbox-system
+spec:
+  podSelector:
+    matchLabels:
+      app: sandbox-router
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: envoy-gateway-system
+      podSelector:
+        matchLabels:
+          gateway.envoyproxy.io/owning-gateway-name: sandbox-gateway
+          gateway.envoyproxy.io/owning-gateway-namespace: agent-sandbox-system
+    ports:
+    - port: 8080
+  - ports:
+    - port: 8081
+    - port: 9090

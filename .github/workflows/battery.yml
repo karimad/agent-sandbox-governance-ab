@@ -13,6 +13,7 @@ permissions:
 
 env:
   K3D_VERSION: v5.8.3 # verify the latest release before the first run
+  ENVOY_GATEWAY_VERSION: v1.10.0 # latest release on 2026-12-04 (gh release list)
   IMAGE: agent-sandbox-local/runtime:dev
   CLUSTER: ci
   DEMO_NAMESPACE: agent-sandbox-demo
@@ -45,7 +46,7 @@ jobs:
         run: |
           start=$(date +%s)
           k3d cluster create "$CLUSTER" --agents 1 \
-            --k3s-arg "--disable=traefik@server:*" --k3s-arg "--disable=servicelb@server:*" \
+            --k3s-arg "--disable=traefik@server:*" \
             --kubeconfig-update-default=false --kubeconfig-switch-context=false --wait --timeout 300s
           k3d kubeconfig write "$CLUSTER" -o "$RUNNER_TEMP/kubeconfig"
           export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
@@ -55,6 +56,15 @@ jobs:
           kubectl apply -f k8s/sandbox_router.yaml
           kubectl apply -f k8s/router-label-lock.yaml
           kubectl -n agent-sandbox-system rollout status deployment/sandbox-router-deployment --timeout=120s
+          # Gateway in front of the router: callers use its address, and a NetworkPolicy drops any
+          # other pod that calls the router Service directly.
+          helm install eg oci://docker.io/envoyproxy/gateway-helm --version "$ENVOY_GATEWAY_VERSION" \
+            -n envoy-gateway-system --create-namespace --wait --timeout 300s
+          kubectl apply -f k8s/gateway.yaml
+          kubectl -n agent-sandbox-system wait --for=condition=Programmed gateway/sandbox-gateway --timeout=180s
+          kubectl apply -f k8s/router-netpol.yaml
+          kubectl -n agent-sandbox-system get gateway sandbox-gateway
+          echo "SANDBOX_GATEWAY=sandbox-gateway" >> "$GITHUB_ENV"
           k3d image import "$IMAGE" -c "$CLUSTER"
           kubectl apply -f k8s/python-sandbox-template.yaml
           kubectl apply -f k8s/python-sandbox-warmpool.yaml

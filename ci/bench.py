@@ -10,7 +10,6 @@ sys.path.insert(0, str(ROOT / "agent"))
 import run_agent as ra  # noqa: E402
 from agentmesh.governance import GovernanceDenied, govern  # noqa: E402
 from k8s_agent_sandbox import SandboxClient  # noqa: E402
-from k8s_agent_sandbox.models import SandboxLocalTunnelConnectionConfig  # noqa: E402
 
 NS, POOL = "agent-sandbox-demo", "python-sandbox-warmpool"
 
@@ -33,7 +32,7 @@ def governed_once(script_path, interpreter="python3", timeout=60):
     script = Path(script_path)
     command = f"{interpreter} {script.name}"
     t0 = time.perf_counter()
-    client = SandboxClient(connection_config=SandboxLocalTunnelConnectionConfig())
+    client = SandboxClient(connection_config=ra.connection_config())
     sandbox = client.create_sandbox(warmpool=POOL, namespace=NS)
     t_claim = time.perf_counter()
     try:
