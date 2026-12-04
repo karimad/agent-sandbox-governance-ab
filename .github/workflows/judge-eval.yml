@@ -24,10 +24,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: qwen3-4b-q4km
-            url: https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
-          - name: qwen3-8b-q4km
-            url: https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf
+          # The judge must not be the agent's model (Qwen3-4B), so both candidates are other families.
+          - name: gemma-3-4b-q4km
+            url: https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf
+          - name: llama-3.2-3b-q4km
+            url: https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

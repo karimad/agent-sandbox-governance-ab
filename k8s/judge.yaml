@@ -1,0 +1,78 @@
+# The judge LLM for AGT's advisory hook. It runs in its own pod and namespace, away from the
+# sandboxes and the router, and it is a different model family from the agent's model (the agent
+# side uses Qwen3-4B; this one is Gemma-3-4B), so one model's blind spot is not shared.
+# Only the caller (the governed run_agent process) talks to it, through kubectl port-forward.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: judge
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: judge
+  namespace: judge
+spec:
+  selector:
+    app: judge
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: judge
+  namespace: judge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: judge
+  template:
+    metadata:
+      labels:
+        app: judge
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: llama
+        image: ubuntu:24.04
+        command: ["bash", "-ec"]
+        args:
+        - |
+          apt-get update -qq && apt-get install -y -qq curl ca-certificates libgomp1 >/dev/null
+          cd /work
+          curl -fsSL -o llama.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz"
+          tar -xzf llama.tar.gz
+          curl -fsSL -o model.gguf "${MODEL_URL}"
+          bin=$(find . -name llama-server -type f | head -1)
+          LD_LIBRARY_PATH="$(dirname "$bin")" exec "$bin" -m model.gguf --jinja -c 8192 -t 4 --host 0.0.0.0 --port 8080
+        env:
+        - name: LLAMA_TAG
+          value: b12963
+        - name: MODEL_URL
+          value: https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf
+        volumeMounts:
+        - name: work
+          mountPath: /work
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 240
+      volumes:
+      - name: work
+        emptyDir: {}
+---
+# No pod may open a connection to the judge. kubectl port-forward does not go through this.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: judge-no-ingress
+  namespace: judge
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress

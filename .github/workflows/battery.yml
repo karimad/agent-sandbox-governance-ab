@@ -95,6 +95,23 @@ jobs:
           uv run --no-sync python ci/security.py | tee -a "$RUNNER_TEMP/security.log"
           { echo '### Security scenarios'; echo '```'; sed -n '/^## Summary/,$p' "$RUNNER_TEMP/security.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Deploy the judge LLM as its own pod (Gemma-3-4B, not the agent's model)
+        run: |
+          start=$(date +%s)
+          kubectl apply -f k8s/judge.yaml
+          kubectl -n judge rollout status deployment/judge --timeout=900s
+          echo "judge ready seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+          nohup kubectl -n judge port-forward svc/judge 8089:8080 >/dev/null 2>&1 &
+          for _ in $(seq 1 30); do curl -fs http://127.0.0.1:8089/health >/dev/null && break; sleep 1; done
+
+      - name: Judge scenarios and isolation (S9)
+        env:
+          JUDGE_URL: http://127.0.0.1:8089/v1/chat/completions
+        run: |
+          { uv run --no-sync python -W ignore ci/judge_eval.py 5
+            uv run --no-sync python -W ignore ci/judge_isolation.py; } | tee -a "$RUNNER_TEMP/judge.log"
+          { echo '### Judge (S9)'; echo '```'; sed -n '/^## Summary/,$p' "$RUNNER_TEMP/judge.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Memory under load
         if: always()
         run: docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}' | tee -a "$RUNNER_TEMP/memory.txt"
@@ -109,4 +126,5 @@ jobs:
             ${{ runner.temp }}/s1.log
             ${{ runner.temp }}/s7.log
             ${{ runner.temp }}/security.log
+            ${{ runner.temp }}/judge.log
           retention-days: 7

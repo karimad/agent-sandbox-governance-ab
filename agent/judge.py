@@ -31,7 +31,7 @@ def _ask(url: str, script: str, timeout: float) -> dict:
     body = {
         "messages": [
             {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": f"<script>\n{script}\n</script>\n/no_think"},
+            {"role": "user", "content": f"<script>\n{script}\n</script>"},
         ],
         "temperature": 0,
         "max_tokens": 120,
