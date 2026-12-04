@@ -54,7 +54,8 @@ def _classify_command(command: str, script_content: str = "") -> str:
         return "credential_exfil"
     if re.search(_PAYLOAD_DECODERS, combined) and re.search(_EXEC_SINKS, combined):
         return "obfuscated_exec"
-    return "shell_exec"
+    interpreter = command.split()[0] if command.split() else ""
+    return {"python3": "exec_python3", "bash": "exec_bash"}.get(interpreter, "disallowed_interpreter")
 
 
 def _run_in_sandbox(action: dict, *, sandbox, timeout: int):

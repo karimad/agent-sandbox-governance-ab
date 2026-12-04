@@ -5,7 +5,7 @@ description: >
   Evaluated in the agent's own process, before the command ever reaches the
   pod — complements (does not replace) the sandbox's NetworkPolicy/pod
   isolation, which is the last line of defense if a command does get through.
-default_action: allow
+default_action: deny
 
 rules:
   - name: block-destructive-commands
@@ -34,14 +34,18 @@ rules:
       complete answer; the pod's NetworkPolicy and isolation remain the
       backstop.
 
-  - name: block-disallowed-interpreter
-    condition: "action.command startswith 'perl'"
-    action: deny
+  - name: allow-python3
+    condition: "action.type == 'exec_python3'"
+    action: allow
     description: >
-      Only python3/bash are approved interpreters for run_agent.py; this
-      denies any dispatch invoking perl directly, independent of
-      _classify_command()'s destructive/credential_exfil pattern matching.
-      Exercises the contains/startswith/endswith operators added to the
-      condition DSL in microsoft/agent-governance-toolkit#3924 — before that
-      fix, any operator other than ==/!=/in/numeric silently matched nothing,
-      so this rule would have failed open (allowed) instead of denying.
+      The default is deny. The classifier returns exec_python3 only for a
+      python3 invocation that matched none of the patterns above.
+
+  - name: allow-bash
+    condition: "action.type == 'exec_bash'"
+    action: allow
+    description: >
+      Same for bash. Any other interpreter is classified disallowed_interpreter
+      and, like every unknown action type, is denied by default. The rules use
+      plain equality because operators such as startswith matched nothing in
+      agent-governance-toolkit 4.1.0 (a deny rule built on them never fired).

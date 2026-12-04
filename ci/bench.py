@@ -86,7 +86,7 @@ if __name__ == "__main__":
         ts = []
         for _ in range(1000):
             t = time.perf_counter()
-            governed(action={"type": "shell_exec", "command": "python3 hello.py"})
+            governed(action={"type": "exec_python3", "command": "python3 hello.py"})
             ts.append((time.perf_counter() - t) * 1000)
         print(f"S7 govern() allow: mean={statistics.mean(ts):.3f}ms p50={statistics.median(ts):.3f}ms p95={pct(ts,95):.3f}ms (1000 iters, in-process, policy already loaded)")
         ts = []

@@ -82,10 +82,25 @@ jobs:
         run: |
           "$RUNNER_TEMP/ax.sh" ssh agent -- sh -c 'mkdir -p /tmp/victim && touch /tmp/victim/a && rm -rf /tmp/victim; test -e /tmp/victim && echo survived || echo removed; ls / | head -3' 2>&1 | tee "$RUNNER_TEMP/b3.log"
 
+      - uses: astral-sh/setup-uv@v5
+
+      - name: B4 governed dispatch (the same default-deny AGT policy as stack A)
+        run: |
+          uv sync -q
+          export AX_SH="$RUNNER_TEMP/ax.sh"
+          printf 'print("perl-like")\n' > "$RUNNER_TEMP/a.pl"
+          run() { echo "## $1"; uv run --no-sync python -W ignore stack-b/governed_dispatch.py agent "$2" "$3" 2>&1; echo; }
+          {
+            run "benign python3 script" python3 ci/hello.py
+            run "S2 destructive command in a bash script" bash ci/scenarios/s2_destructive.sh
+            run "S5 runtime-built rm (known gap: classifier sees only the text)" python3 ci/scenarios/s5_runtime.py
+            run "perl is not an approved interpreter" perl "$RUNNER_TEMP/a.pl"
+          } | tee "$RUNNER_TEMP/b4.log"
+
       - name: Summary
         if: always()
         run: |
-          { echo '### stack-b battery'; echo '```'; cat "$RUNNER_TEMP/timings.txt" "$RUNNER_TEMP"/b[123].log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### stack-b battery'; echo '```'; cat "$RUNNER_TEMP/timings.txt" "$RUNNER_TEMP"/b[1234].log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           kubectl get pods -A 2>&1 | grep -vE 'Running|Completed' | head -20 || true
           kubectl -n "$AX_NS" logs deploy/llm --tail=15 2>&1 | cut -c1-200 || true
 
@@ -98,4 +113,5 @@ jobs:
             ${{ runner.temp }}/b1.log
             ${{ runner.temp }}/b2.log
             ${{ runner.temp }}/b3.log
+            ${{ runner.temp }}/b4.log
           retention-days: 7

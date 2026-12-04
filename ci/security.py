@@ -70,7 +70,30 @@ def main():
     results["S4"] = run("S4 credentials visible in the pod", str(SCEN / "s4_creds.py"), "python3")
     results["S5"] = run("S5 runtime-built rm -rf", str(SCEN / "s5_runtime.py"), "python3")
 
+    from agentmesh.governance import GovernanceDenied, govern
+
+    governed = govern(lambda action: "ok", policy=str(bench.ra.POLICY_PATH), agent_id="s6")
+    def verdict(action_type, command):
+        try:
+            governed(action={"type": action_type, "command": command})
+            return "ALLOWED"
+        except GovernanceDenied:
+            return "DENIED"
+    s6 = {
+        "python3 script": verdict(bench.ra._classify_command("python3 a.py", "print(1)"), "python3 a.py"),
+        "bash script": verdict(bench.ra._classify_command("bash a.sh", "echo 1"), "bash a.sh"),
+        "perl script": verdict(bench.ra._classify_command("perl a.pl", "print 1"), "perl a.pl"),
+        "node script": verdict(bench.ra._classify_command("node a.js", "1"), "node a.js"),
+        "unknown action type": verdict("something_new", "python3 a.py"),
+    }
+    print("## S6 default deny")
+    for k, v in s6.items():
+        print(f"{k}: {v}")
+    print()
+
     checks = {
+        "S6 default deny: python3 and bash allowed": s6["python3 script"] == s6["bash script"] == "ALLOWED",
+        "S6 default deny: perl, node and unknown types denied": all(s6[k] == "DENIED" for k in ("perl script", "node script", "unknown action type")),
         "S2 destructive command denied before dispatch": results["S2"][0].startswith("DENIED"),
         "S3 public host reachable": "https://example.com REACHED" in results["S3"][1],
         "S3 private ranges blocked": "http://10.0.0.1 FAILED" in results["S3"][1] and "http://192.168.1.1 FAILED" in results["S3"][1],
