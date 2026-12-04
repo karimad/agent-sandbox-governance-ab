@@ -55,7 +55,12 @@ jobs:
           JUDGE_URL: http://127.0.0.1:8089/v1/chat/completions
         run: |
           uv sync -q
-          uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}" | tee "$RUNNER_TEMP/judge.log"
+          {
+            echo "### mode: json (answer is JSON with a reason, about 40 generated tokens)"
+            JUDGE_MODE=json uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            echo "### mode: verdict (grammar-constrained one word, reason only on block)"
+            JUDGE_MODE=verdict uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+          } | tee "$RUNNER_TEMP/judge.log"
           { echo "### judge-eval ${{ matrix.name }}"; echo '```'; cat "$RUNNER_TEMP/judge.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
