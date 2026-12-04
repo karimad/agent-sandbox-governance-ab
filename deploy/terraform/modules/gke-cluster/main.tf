@@ -7,7 +7,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 6.0"
+      version = ">= 8.0, < 9.0" # the first CI validation resolved 8.12.0
     }
   }
 }
@@ -119,7 +119,7 @@ resource "google_container_node_pool" "pools" {
     dynamic "sandbox_config" {
       for_each = each.value.gvisor_sandbox ? [1] : []
       content {
-        sandbox_type = "gvisor"
+        type = "gvisor"
       }
     }
 
