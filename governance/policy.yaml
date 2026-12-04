@@ -41,6 +41,12 @@ rules:
       The default is deny. The classifier returns exec_python3 only for a
       python3 invocation that matched none of the patterns above.
 
+  - name: allow-node
+    condition: "action.type == 'exec_node'"
+    action: allow
+    description: >
+      Same for node.
+
   - name: allow-bash
     condition: "action.type == 'exec_bash'"
     action: allow

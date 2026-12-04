@@ -93,7 +93,8 @@ jobs:
           {
             run "benign python3 script" python3 ci/hello.py
             run "S2 destructive command in a bash script" bash ci/scenarios/s2_destructive.sh
-            run "S5 runtime-built rm (known gap: classifier sees only the text)" python3 ci/scenarios/s5_runtime.py
+            run "S5 rm built from string literals (should be denied)" python3 ci/scenarios/s5_runtime.py
+            run "S5b rm built from character codes (known gap, should be allowed)" python3 ci/scenarios/s5b_dynamic.py
             run "perl is not an approved interpreter" perl "$RUNNER_TEMP/a.pl"
           } | tee "$RUNNER_TEMP/b4.log"
 

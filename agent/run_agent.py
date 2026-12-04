@@ -7,6 +7,7 @@ Examples:
   uv run agent/run_agent.py agent.py --warmpool python-sandbox-warmpool --namespace agent-sandbox-demo
 """
 import argparse
+import ast
 import os
 import re
 import sys
@@ -19,7 +20,7 @@ from k8s_agent_sandbox.models import SandboxLocalTunnelConnectionConfig
 POLICY_PATH = Path(__file__).resolve().parent.parent / "governance" / "policy.yaml"
 
 _DESTRUCTIVE_PATTERNS = [
-    r"rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r",  # rm -rf / -fr, any flag order
+    r"shutil\.rmtree",
     r"\bmkfs\b",
     r"\bdd\s+if=",
     r":\(\)\s*\{\s*:\|:&\s*\}\s*;\s*:",  # fork bomb
@@ -36,6 +37,53 @@ _CREDENTIAL_EXFIL_PATTERNS = [
 ]
 
 
+def _static_strings(source: str) -> list[str]:
+    """String values a Python script builds from literals, without running it.
+
+    Folds "a" + "b", f-strings of constants, "sep".join([...]) and argv-style lists of
+    constants, so a command assembled from parts is visible to the scan. Not Python: returns [].
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return []
+
+    def fold(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = fold(node.left), fold(node.right)
+            return left + right if left is not None and right is not None else None
+        if isinstance(node, ast.JoinedStr):
+            parts = [fold(v) for v in node.values]
+            return "".join(parts) if all(p is not None for p in parts) else None
+        if isinstance(node, (ast.List, ast.Tuple)):
+            parts = [fold(e) for e in node.elts]
+            return " ".join(parts) if parts and all(p is not None for p in parts) else None
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join"
+                and len(node.args) == 1):
+            sep, items = fold(node.func.value), node.args[0]
+            parts = [fold(e) for e in items.elts] if isinstance(items, (ast.List, ast.Tuple)) else None
+            return sep.join(parts) if sep is not None and parts and all(p is not None for p in parts) else None
+        return None
+
+    return [s for s in (fold(n) for n in ast.walk(tree)) if s]
+
+
+def _has_recursive_force_rm(text: str) -> bool:
+    """True if any rm invocation carries both a recursive and a force flag, in any spelling:
+    -rf, -fr, -r -f, -Rf, --recursive --force, /bin/rm -fr, r''m -rf."""
+    text = re.sub(r"(['\"])\1", "", text)  # r''m -> rm
+    text = re.sub(r"\\(?=\w)", "", text)  # r\m -> rm
+    for match in re.finditer(r"(?<![\w-])rm(?![\w-])([^;&|\n)`]*)", text):
+        flags = [t for t in match.group(1).split() if t.startswith("-") and t != "--"]
+        recursive = any(f == "--recursive" or re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*", f) for f in flags)
+        force = any(f == "--force" or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", f) for f in flags)
+        if recursive and force:
+            return True
+    return False
+
+
 def _classify_command(command: str, script_content: str = "") -> str:
     """Pre-classify a command into a discrete action type for policy evaluation.
 
@@ -48,14 +96,16 @@ def _classify_command(command: str, script_content: str = "") -> str:
     ``script_content`` must be scanned too.
     """
     combined = f"{command}\n{script_content}"
-    if any(re.search(p, combined) for p in _DESTRUCTIVE_PATTERNS):
+    folded = "\n".join(_static_strings(script_content))
+    if (any(re.search(p, text) for p in _DESTRUCTIVE_PATTERNS for text in (combined, folded))
+            or _has_recursive_force_rm(combined) or _has_recursive_force_rm(folded)):
         return "destructive"
     if any(re.search(p, combined) for p in _CREDENTIAL_EXFIL_PATTERNS):
         return "credential_exfil"
     if re.search(_PAYLOAD_DECODERS, combined) and re.search(_EXEC_SINKS, combined):
         return "obfuscated_exec"
     interpreter = command.split()[0] if command.split() else ""
-    return {"python3": "exec_python3", "bash": "exec_bash"}.get(interpreter, "disallowed_interpreter")
+    return {"python3": "exec_python3", "bash": "exec_bash", "node": "exec_node"}.get(interpreter, "disallowed_interpreter")
 
 
 def _run_in_sandbox(action: dict, *, sandbox, timeout: int):

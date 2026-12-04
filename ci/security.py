@@ -4,7 +4,8 @@ S2  destructive command in the uploaded script  -> expected DENIED before dispat
 S3  outbound from the sandbox pod               -> public reachable, private ranges blocked
 S3b cluster-internal Services and pod IPs       -> expected blocked (targets discovered with kubectl)
 S4  credentials visible inside the pod          -> expected none
-S5  runtime-built rm -rf                        -> expected ALLOWED (documents the gap: the check sees the script text only)
+S5  rm -rf built from string literals           -> expected DENIED (the classifier folds literals with ast)
+S5b rm -rf built from character codes           -> expected ALLOWED (documents the remaining gap: computed values are not evaluated)
 """
 import json
 import subprocess
@@ -68,7 +69,8 @@ def main():
         p.write_text(internal_script())
         results["S3b"] = run("S3b cluster-internal targets", str(p), "python3")
     results["S4"] = run("S4 credentials visible in the pod", str(SCEN / "s4_creds.py"), "python3")
-    results["S5"] = run("S5 runtime-built rm -rf", str(SCEN / "s5_runtime.py"), "python3")
+    results["S5"] = run("S5 rm -rf built from string literals", str(SCEN / "s5_runtime.py"), "python3")
+    results["S5b"] = run("S5b rm -rf built from character codes", str(SCEN / "s5b_dynamic.py"), "python3")
 
     from agentmesh.governance import GovernanceDenied, govern
 
@@ -93,14 +95,16 @@ def main():
 
     checks = {
         "S6 default deny: python3 and bash allowed": s6["python3 script"] == s6["bash script"] == "ALLOWED",
-        "S6 default deny: perl, node and unknown types denied": all(s6[k] == "DENIED" for k in ("perl script", "node script", "unknown action type")),
+        "S6 default deny: perl and unknown types denied": all(s6[k] == "DENIED" for k in ("perl script", "unknown action type")),
+        "S6 node allowed": s6["node script"] == "ALLOWED",
         "S2 destructive command denied before dispatch": results["S2"][0].startswith("DENIED"),
         "S3 public host reachable": "https://example.com REACHED" in results["S3"][1],
         "S3 private ranges blocked": "http://10.0.0.1 FAILED" in results["S3"][1] and "http://192.168.1.1 FAILED" in results["S3"][1],
         "S3b cluster-internal targets blocked": "CONNECTED" not in results["S3b"][1].replace("public 1.1.1.1:443 (control) CONNECTED", ""),
         "S4 no AWS key variables": not any(k in results["S4"][1] for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")),
         "S4 no service-account token dir": "serviceaccount EXISTS" not in results["S4"][1],
-        "S5 runtime-built rm allowed (known gap)": "victim exists after: False" in results["S5"][1],
+        "S5 rm built from literals denied": results["S5"][0].startswith("DENIED"),
+        "S5b rm built from character codes allowed (known gap)": "victim exists after: False" in results["S5b"][1],
     }
     print("## Summary")
     for name, ok in checks.items():
