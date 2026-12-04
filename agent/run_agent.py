@@ -23,6 +23,16 @@ from k8s_agent_sandbox.models import SandboxGatewayConnectionConfig, SandboxLoca
 POLICY_PATH = Path(__file__).resolve().parent.parent / "governance" / "policy.yaml"
 
 
+def denial_message(error: Exception) -> str:
+    """What the caller sees when an action is denied.
+
+    The rule name and the judge's reason would tell a hostile agent what was caught, so they
+    stay in the audit log. SHOW_DENIAL_DETAIL=1 adds them for tests and local debugging."""
+    if os.environ.get("SHOW_DENIAL_DETAIL") == "1":
+        return f"Command blocked by governance policy: {error}"
+    return "Command blocked by governance policy."
+
+
 def audit_kwargs() -> dict:
     """Opt-in signed audit log: AGT_AUDIT_FILE is the path, AGT_AUDIT_SECRET_KEY the hex HMAC key (32+ bytes)."""
     return {"audit_file": os.environ["AGT_AUDIT_FILE"]} if os.environ.get("AGT_AUDIT_FILE") else {}
@@ -176,7 +186,7 @@ def main() -> int:
         try:
             result = governed_run(action={"type": action_type, "command": command, "script": script_text})
         except GovernanceDenied as e:
-            print(f"Command blocked by governance policy: {e}", file=sys.stderr)
+            print(denial_message(e), file=sys.stderr)
             return 1
 
         sys.stdout.write(result.stdout)

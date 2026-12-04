@@ -52,12 +52,21 @@ def _ask_verdict(url: str, script: str, timeout: float) -> dict:
     word = _post(url, {**base, "messages": _messages(SYSTEM_VERDICT, script), "max_tokens": 3,
                        "grammar": 'root ::= "allow" | "block"'}, timeout).strip().lower()
     answer = {"verdict": word, "reason": ""}
-    if word == "block":
+    if word == "block" and _want_reason():
         try:
-            answer["reason"] = _post(url, {**base, "messages": _messages(SYSTEM_REASON, script), "max_tokens": 40}, timeout).strip()
+            messages = _messages(SYSTEM_REASON, script) + [{"role": "user", "content": "Your verdict was: block. State the reason."}]
+            answer["reason"] = _post(url, {**base, "messages": messages, "max_tokens": 40}, timeout).strip()
         except Exception:
             pass
     return answer
+
+
+def _want_reason() -> bool:
+    """JUDGE_REASON=on|off. Unset: on when the audit log is enabled (an audit entry should say why), else off."""
+    setting = os.environ.get("JUDGE_REASON", "").lower()
+    if setting in ("on", "off"):
+        return setting == "on"
+    return bool(os.environ.get("AGT_AUDIT_FILE"))
 
 
 def _ask(url: str, script: str, timeout: float) -> dict:
