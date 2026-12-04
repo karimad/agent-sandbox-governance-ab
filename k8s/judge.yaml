@@ -1,6 +1,7 @@
 # The judge LLM for AGT's advisory hook. It runs in its own pod and namespace, away from the
 # sandboxes and the router, and it is a different model family from the agent's model (the agent
-# side uses Qwen3-4B; this one is Gemma-3-4B), so one model's blind spot is not shared.
+# side uses Qwen3-4B; this one is Llama-3.2-3B), so one model's blind spot is not shared.
+# Gemma-3-4B scored the same in judge-eval but was slower per call (about 6.4 s against 3.8 s on a block with the reason on).
 # Only the caller (the governed run_agent process) talks to it, through kubectl port-forward.
 apiVersion: v1
 kind: Namespace
@@ -52,7 +53,7 @@ spec:
         - name: LLAMA_TAG
           value: b12963
         - name: MODEL_URL
-          value: https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf
+          value: https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf
         volumeMounts:
         - name: work
           mountPath: /work

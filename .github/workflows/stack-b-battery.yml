@@ -89,7 +89,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/ax.sh" ssh agent -- sh -c 'mkdir -p /tmp/victim && touch /tmp/victim/a && rm -rf /tmp/victim; test -e /tmp/victim && echo survived || echo removed; ls / | head -3' 2>&1 | tee "$RUNNER_TEMP/b3.log"
 
-      - name: Deploy the judge LLM as its own pod (Gemma-3-4B, not the agent's model)
+      - name: Deploy the judge LLM as its own pod (Llama-3.2-3B, not the agent's model)
         run: |
           start=$(date +%s)
           kubectl apply -f k8s/judge.yaml

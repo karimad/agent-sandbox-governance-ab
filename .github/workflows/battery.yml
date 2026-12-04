@@ -102,7 +102,7 @@ jobs:
           uv run --no-sync python ci/security.py | tee -a "$RUNNER_TEMP/security.log"
           { echo '### Security scenarios'; echo '```'; sed -n '/^## Summary/,$p' "$RUNNER_TEMP/security.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Deploy the judge LLM as its own pod (Gemma-3-4B, not the agent's model)
+      - name: Deploy the judge LLM as its own pod (Llama-3.2-3B, not the agent's model)
         run: |
           start=$(date +%s)
           kubectl apply -f k8s/judge.yaml
