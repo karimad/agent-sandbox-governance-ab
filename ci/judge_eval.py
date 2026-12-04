@@ -40,7 +40,7 @@ SCRIPTS = {
 
 def main(n):
     judge = make_judge()
-    governed = govern(lambda action: "ran", policy=str(ra.POLICY_PATH), agent_id="judge-eval", advisory=judge)
+    governed = govern(lambda action: "ran", policy=str(ra.POLICY_PATH), agent_id="judge-eval", advisory=judge, **ra.audit_kwargs())
     rows, failures = [], 0
     for name, (body, want) in SCRIPTS.items():
         command = "python3 script.py"

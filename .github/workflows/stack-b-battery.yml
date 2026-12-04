@@ -19,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Enable the signed AGT audit log (key lives only in this job)
+        run: |
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          echo "AGT_AUDIT_SECRET_KEY=$key" >> "$GITHUB_ENV"
+          echo "AGT_AUDIT_FILE=$RUNNER_TEMP/audit.jsonl" >> "$GITHUB_ENV"
+
       - uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -124,6 +131,12 @@ jobs:
           } | tee "$RUNNER_TEMP/b5.log"
           if grep -q JUDGE-ANSWERED "$RUNNER_TEMP/b5.log"; then echo "DIFF a task reached the judge pod"; else echo "OK   a task cannot get an answer from the judge pod"; fi | tee -a "$RUNNER_TEMP/b5.log"
 
+      - name: Verify the audit log
+        if: always()
+        run: |
+          uv run --no-sync python -W ignore ci/audit_verify.py | tee "$RUNNER_TEMP/audit.log"
+          { echo '### Audit log'; echo '```'; cat "$RUNNER_TEMP/audit.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Summary
         if: always()
         run: |
@@ -142,5 +155,7 @@ jobs:
             ${{ runner.temp }}/b3.log
             ${{ runner.temp }}/b4.log
             ${{ runner.temp }}/b5.log
+            ${{ runner.temp }}/audit.jsonl
+            ${{ runner.temp }}/audit.log
             ${{ runner.temp }}/memory.txt
           retention-days: 7

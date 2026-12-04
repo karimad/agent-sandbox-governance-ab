@@ -25,6 +25,7 @@ def main(task, interpreter, script):
         policy=str(ra.POLICY_PATH),
         agent_id="stack-b",
         advisory=ra.advisory_from_env(),  # LLM judge when JUDGE_URL is set, as in stack A
+        **ra.audit_kwargs(),
     )
     try:
         governed(action={"type": action_type, "command": command, "script": body})

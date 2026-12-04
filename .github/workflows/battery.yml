@@ -26,6 +26,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Enable the signed AGT audit log (key lives only in this job)
+        run: |
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          echo "AGT_AUDIT_SECRET_KEY=$key" >> "$GITHUB_ENV"
+          echo "AGT_AUDIT_FILE=$RUNNER_TEMP/audit.jsonl" >> "$GITHUB_ENV"
+
       - name: Runner baseline
         run: |
           nproc; free -m; df -h / | tail -1
@@ -112,6 +119,12 @@ jobs:
             uv run --no-sync python -W ignore ci/judge_isolation.py; } | tee -a "$RUNNER_TEMP/judge.log"
           { echo '### Judge (S9)'; echo '```'; sed -n '/^## Summary/,$p' "$RUNNER_TEMP/judge.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify the audit log
+        if: always()
+        run: |
+          uv run --no-sync python -W ignore ci/audit_verify.py | tee "$RUNNER_TEMP/audit.log"
+          { echo '### Audit log'; echo '```'; cat "$RUNNER_TEMP/audit.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Memory under load
         if: always()
         run: docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}' | tee -a "$RUNNER_TEMP/memory.txt"
@@ -127,4 +140,6 @@ jobs:
             ${{ runner.temp }}/s7.log
             ${{ runner.temp }}/security.log
             ${{ runner.temp }}/judge.log
+            ${{ runner.temp }}/audit.jsonl
+            ${{ runner.temp }}/audit.log
           retention-days: 7

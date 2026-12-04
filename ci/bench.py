@@ -41,6 +41,7 @@ def governed_once(script_path, interpreter="python3", timeout=60):
             lambda action: ra._run_in_sandbox(action, sandbox=sandbox, timeout=timeout),
             policy=str(ra.POLICY_PATH),
             agent_id=f"run_agent:{NS}",
+            **ra.audit_kwargs(),
         )
         action_type = ra._classify_command(command, script.read_text(errors="ignore"))
         t_gov = time.perf_counter()

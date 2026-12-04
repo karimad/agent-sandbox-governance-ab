@@ -22,6 +22,11 @@ from k8s_agent_sandbox.models import SandboxGatewayConnectionConfig, SandboxLoca
 
 POLICY_PATH = Path(__file__).resolve().parent.parent / "governance" / "policy.yaml"
 
+
+def audit_kwargs() -> dict:
+    """Opt-in signed audit log: AGT_AUDIT_FILE is the path, AGT_AUDIT_SECRET_KEY the hex HMAC key (32+ bytes)."""
+    return {"audit_file": os.environ["AGT_AUDIT_FILE"]} if os.environ.get("AGT_AUDIT_FILE") else {}
+
 _DESTRUCTIVE_PATTERNS = [
     r"shutil\.rmtree",
     r"\bmkfs\b",
@@ -159,14 +164,12 @@ def main() -> int:
     try:
         sandbox.files.write(remote_name, args.script.read_bytes())
 
-        # Opt-in signed audit log; the key comes from AGT_AUDIT_SECRET_KEY (hex, 32+ bytes)
-        audit_kwargs = {"audit_file": os.environ["AGT_AUDIT_FILE"]} if os.environ.get("AGT_AUDIT_FILE") else {}
         governed_run = govern(
             lambda action: _run_in_sandbox(action, sandbox=sandbox, timeout=args.timeout),
             policy=str(POLICY_PATH),
             agent_id=f"run_agent:{args.namespace}",
             advisory=advisory_from_env(),
-            **audit_kwargs,
+            **audit_kwargs(),
         )
         script_text = args.script.read_text(errors="ignore")
         action_type = _classify_command(command, script_text)
