@@ -122,7 +122,7 @@ jobs:
             echo "## judge reachability from a stack B task"
             "$AX_SH" ssh agent -- python3 -c "$(cat stack-b/judge_reach.py)" "$JUDGE_CLUSTER_IP" 2>&1
           } | tee "$RUNNER_TEMP/b5.log"
-          if grep -q CONNECTED "$RUNNER_TEMP/b5.log"; then echo "DIFF a task can reach the judge pod"; else echo "OK   a task cannot reach the judge pod"; fi | tee -a "$RUNNER_TEMP/b5.log"
+          if grep -q JUDGE-ANSWERED "$RUNNER_TEMP/b5.log"; then echo "DIFF a task reached the judge pod"; else echo "OK   a task cannot get an answer from the judge pod"; fi | tee -a "$RUNNER_TEMP/b5.log"
 
       - name: Summary
         if: always()
