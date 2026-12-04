@@ -1,0 +1,43 @@
+apiVersion: ax.io/v1alpha1
+kind: Gateway
+metadata:
+  name: llm-only
+  atespace: default
+spec:
+  egress:
+  - http:
+      hostnames:
+      - llm.ax-system.svc.cluster.local
+      ports:
+        numbers: [8080]
+  - https:
+      hostnames:
+      - ax-echo.ax-system.svc
+      - ax-echo.ax-system.svc.cluster.local
+      effects:
+        replaceHeaders:
+        - header: Authorization
+          prefix: "Bearer "
+          credentialUri: ate-secret://k8s.io/default/ax-system/agent-token/token
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: agent
+  atespace: default
+spec:
+  profile:
+    image: __TASK_IMAGE__
+  debug: true
+  gateway:
+    name: llm-only
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: nogateway
+  atespace: default
+spec:
+  profile:
+    image: __TASK_IMAGE__
+  debug: true

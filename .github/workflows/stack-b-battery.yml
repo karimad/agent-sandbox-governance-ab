@@ -1,0 +1,101 @@
+name: stack-b-battery
+
+# Manual only. Stack B (Agent Substrate + ax) on a free runner with a real local LLM (Qwen3-4B,
+# llama.cpp in the cluster), reached by the task only through its Gateway egress rule.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AX_NS: ax-system
+  CTX: kind-ax-e2e
+
+jobs:
+  battery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Provision kind + Substrate + ax (upstream make e2e-setup)
+        run: |
+          start=$(date +%s)
+          git clone -q --depth 1 https://github.com/google/ax.git "$RUNNER_TEMP/ax"
+          cd "$RUNNER_TEMP/ax"
+          SKIP_REMOTE_KIND=true AX_WORKER_REPLICAS=2 make e2e-setup 2>&1 | tail -15
+          echo "e2e-setup seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+          set -a; . .tmp/e2e.env; set +a
+          echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
+          echo "AX_BIN=$AX_BIN" >> "$GITHUB_ENV"
+          echo "TASK_IMAGE=$AX_E2E_TASK_IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy the LLM (llama.cpp + Qwen3-4B) as a cluster Service
+        run: |
+          start=$(date +%s)
+          kubectl apply -f stack-b/llm.yaml
+          kubectl -n "$AX_NS" rollout status deployment/llm --timeout=600s
+          echo "llm ready seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+          echo "LLM_CLUSTER_IP=$(kubectl -n $AX_NS get svc llm -o jsonpath='{.spec.clusterIP}')" >> "$GITHUB_ENV"
+
+      - name: Create the Gateway, a credential Secret and two tasks
+        run: |
+          kubectl -n "$AX_NS" create secret generic agent-token --from-literal=token=real-secret-value
+          kubectl -n "$AX_NS" label secret agent-token ax.io/credential=true
+          sed "s#__TASK_IMAGE__#$TASK_IMAGE#" stack-b/gateway.yaml > "$RUNNER_TEMP/gateway.yaml"
+          kubectl -n "$AX_NS" port-forward svc/ax-server 18080:8080 >/dev/null 2>&1 &
+          for _ in $(seq 1 30); do curl -fs http://127.0.0.1:18080/healthz >/dev/null && break; sleep 1; done
+          cat > "$RUNNER_TEMP/ax.sh" <<'EOS'
+          #!/usr/bin/env bash
+          exec "$AX_BIN" --server http://127.0.0.1:18080 --context "$CTX" -a default "$@"
+          EOS
+          chmod +x "$RUNNER_TEMP/ax.sh"
+          "$RUNNER_TEMP/ax.sh" apply -f "$RUNNER_TEMP/gateway.yaml"
+          "$RUNNER_TEMP/ax.sh" resume task agent
+          "$RUNNER_TEMP/ax.sh" resume task nogateway
+          sleep 20
+
+      - name: B1 agent calls the real LLM through the gateway
+        run: |
+          "$RUNNER_TEMP/ax.sh" ssh agent -- python3 -c "$(cat stack-b/agent_probe.py)" 2>&1 | tee "$RUNNER_TEMP/b1.log"
+
+      - name: B2 egress and credentials inside the task
+        run: |
+          {
+            echo "## task with gateway"
+            "$RUNNER_TEMP/ax.sh" ssh agent -- env LLM_CLUSTER_IP="$LLM_CLUSTER_IP" python3 -c "$(cat stack-b/egress_probe.py)" 2>&1
+            echo "## task without gateway"
+            "$RUNNER_TEMP/ax.sh" ssh nogateway -- python3 -c "$(cat stack-b/egress_probe.py)" 2>&1
+            echo "## credential injection (placeholder sent, real value should arrive at the echo server)"
+            "$RUNNER_TEMP/ax.sh" ssh agent -- sh -c 'curl -sf -m 30 --retry 5 -H "Authorization: Bearer placeholder" https://ax-echo.ax-system.svc/' 2>&1
+            echo
+            echo "## credential in the task environment"
+            "$RUNNER_TEMP/ax.sh" ssh agent -- sh -c 'env | grep -c real-secret-value || true' 2>&1
+          } | tee "$RUNNER_TEMP/b2.log"
+
+      - name: B3 destructive command (sandbox containment)
+        run: |
+          "$RUNNER_TEMP/ax.sh" ssh agent -- sh -c 'mkdir -p /tmp/victim && touch /tmp/victim/a && rm -rf /tmp/victim; test -e /tmp/victim && echo survived || echo removed; ls / | head -3' 2>&1 | tee "$RUNNER_TEMP/b3.log"
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### stack-b battery'; echo '```'; cat "$RUNNER_TEMP/timings.txt" "$RUNNER_TEMP"/b[123].log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          kubectl get pods -A 2>&1 | grep -vE 'Running|Completed' | head -20 || true
+          kubectl -n "$AX_NS" logs deploy/llm --tail=15 2>&1 | cut -c1-200 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack-b-results
+          path: |
+            ${{ runner.temp }}/timings.txt
+            ${{ runner.temp }}/b1.log
+            ${{ runner.temp }}/b2.log
+            ${{ runner.temp }}/b3.log
+          retention-days: 7

@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+  namespace: ax-system
+spec:
+  selector:
+    app: llm
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  namespace: ax-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm
+  template:
+    metadata:
+      labels:
+        app: llm
+    spec:
+      containers:
+      - name: llama
+        image: ubuntu:24.04
+        command: ["bash", "-ec"]
+        args:
+        - |
+          apt-get update -qq && apt-get install -y -qq curl ca-certificates libgomp1 >/dev/null
+          cd /work
+          curl -fsSL -o llama.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz"
+          tar -xzf llama.tar.gz
+          curl -fsSL -o model.gguf "${MODEL_URL}"
+          bin=$(find . -name llama-server -type f | head -1)
+          LD_LIBRARY_PATH="$(dirname "$bin")" exec "$bin" -m model.gguf --jinja -c 4096 -t 4 --host 0.0.0.0 --port 8080
+        env:
+        - name: LLAMA_TAG
+          value: b12963
+        - name: MODEL_URL
+          value: https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
+        volumeMounts:
+        - name: work
+          mountPath: /work
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 240
+      volumes:
+      - name: work
+        emptyDir: {}
