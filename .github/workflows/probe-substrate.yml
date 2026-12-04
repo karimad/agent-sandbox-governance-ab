@@ -1,0 +1,86 @@
+name: probe-substrate
+
+# Manual only. Answers: can Agent Substrate + ax come up from public sources on a free runner,
+# how long does each phase take (the Envoy dataplane is built from Rust source), and do the
+# gVisor workers become ready?
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KIND_CLUSTER_NAME: ate
+  KO_DOCKER_REPO: localhost:5001
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Runner facts
+        run: nproc; free -m | sed -n 1,2p; df -h / | tail -1
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Install ko
+        run: go install github.com/google/ko@latest
+
+      - name: Clone substrate and ax from github.com
+        run: |
+          set -e
+          cd "$RUNNER_TEMP"
+          git clone -q https://github.com/google/ax.git ax
+          git clone -q https://github.com/agent-substrate/substrate.git substrate
+          ref=$(awk '/agent-substrate\/substrate / {print $2; exit}' ax/go.mod)
+          echo "ax requires substrate $ref"
+          git -C substrate checkout -q -f "$ref"
+          echo "SUBSTRATE_DIR=$RUNNER_TEMP/substrate" >> "$GITHUB_ENV"
+          echo "AX_DIR=$RUNNER_TEMP/ax" >> "$GITHUB_ENV"
+
+      - name: Create kind cluster and local registry
+        run: |
+          start=$(date +%s)
+          cd "$SUBSTRATE_DIR"
+          hack/create-kind-cluster.sh
+          echo "kind seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+
+      - name: Install Agent Substrate (builds the Envoy dataplane from source)
+        run: |
+          start=$(date +%s)
+          cd "$SUBSTRATE_DIR"
+          hack/install-ate-kind.sh 2>&1 | tail -60
+          echo "substrate install seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+
+      - name: Deploy ax and a gVisor WorkerPool
+        run: |
+          start=$(date +%s)
+          cd "$AX_DIR"
+          make deploy AX_IMAGE_REPO="$KO_DOCKER_REPO" 2>&1 | tail -30
+          echo "ax deploy seconds: $(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.txt"
+          cd "$SUBSTRATE_DIR"
+          WORKER_CMD=ateworker-gvisor; [ -d "cmd/$WORKER_CMD" ] || WORKER_CMD=ateom-gvisor
+          img=$(KO_DOCKER_REPO="$KO_DOCKER_REPO/$WORKER_CMD" KO_DEFAULTPLATFORMS=linux/amd64 ko build "./cmd/$WORKER_CMD" --bare)
+          cat <<EOF | kubectl apply -f -
+          apiVersion: ate.dev/v1alpha1
+          kind: WorkerPool
+          metadata:
+            name: ax-default-pool
+            namespace: ax-system
+          spec:
+            replicas: 1
+            sandboxClasses:
+            - name: gvisor
+            workerImage: "$img"
+          EOF
+
+      - name: State of the cluster
+        if: always()
+        run: |
+          kubectl get ns || true
+          kubectl get pods -A || true
+          kubectl get workerpool -A -o wide || true
+          cat "$RUNNER_TEMP/timings.txt" || true
+          { echo '### probe-substrate'; echo '```'; cat "$RUNNER_TEMP/timings.txt" 2>/dev/null; kubectl get pods -A 2>&1 | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
