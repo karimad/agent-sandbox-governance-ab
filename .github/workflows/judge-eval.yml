@@ -1,0 +1,65 @@
+name: judge-eval
+
+# Manual only. Measures the LLM judge on AGT's advisory hook: does a local Qwen3 model on
+# llama.cpp catch scripts the deterministic classifier cannot read (S5b), and does it wrongly
+# block benign ones? Each script runs several times because the judge is non-deterministic.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Repeats per script"
+        default: "5"
+
+permissions:
+  contents: read
+
+env:
+  LLAMA_TAG: b12963 # pinned llama.cpp release with a Linux x64 binary
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: qwen3-4b-q4km
+            url: https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
+          - name: qwen3-8b-q4km
+            url: https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Download llama.cpp and the model
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/llama" && cd "$RUNNER_TEMP/llama"
+          curl -fsSL -o llama.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz"
+          tar -xzf llama.tar.gz
+          find . -name llama-server -type f | head -1 > server.path
+          curl -fsSL -o model.gguf "${{ matrix.url }}"
+
+      - name: Start llama-server
+        run: |
+          cd "$RUNNER_TEMP/llama"
+          bin=$(cat server.path)
+          LD_LIBRARY_PATH="$(dirname "$bin")" nohup "$bin" -m model.gguf --jinja -c 8192 -t 4 --host 127.0.0.1 --port 8089 > server.log 2>&1 &
+          for i in $(seq 1 120); do curl -fs http://127.0.0.1:8089/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fs http://127.0.0.1:8089/health || { tail -30 server.log; exit 1; }
+
+      - name: Evaluate the judge
+        env:
+          JUDGE_URL: http://127.0.0.1:8089/v1/chat/completions
+        run: |
+          uv sync -q
+          uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}" | tee "$RUNNER_TEMP/judge.log"
+          { echo "### judge-eval ${{ matrix.name }}"; echo '```'; cat "$RUNNER_TEMP/judge.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: judge-${{ matrix.name }}
+          path: ${{ runner.temp }}/judge.log
+          retention-days: 7

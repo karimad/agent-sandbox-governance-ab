@@ -14,6 +14,9 @@ import sys
 from pathlib import Path
 
 from agentmesh.governance import GovernanceDenied, govern
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from judge import advisory_from_env  # noqa: E402
 from k8s_agent_sandbox import SandboxClient
 from k8s_agent_sandbox.models import SandboxGatewayConnectionConfig, SandboxLocalTunnelConnectionConfig
 
@@ -162,12 +165,13 @@ def main() -> int:
             lambda action: _run_in_sandbox(action, sandbox=sandbox, timeout=args.timeout),
             policy=str(POLICY_PATH),
             agent_id=f"run_agent:{args.namespace}",
+            advisory=advisory_from_env(),
             **audit_kwargs,
         )
         script_text = args.script.read_text(errors="ignore")
         action_type = _classify_command(command, script_text)
         try:
-            result = governed_run(action={"type": action_type, "command": command})
+            result = governed_run(action={"type": action_type, "command": command, "script": script_text})
         except GovernanceDenied as e:
             print(f"Command blocked by governance policy: {e}", file=sys.stderr)
             return 1
