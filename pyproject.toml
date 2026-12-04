@@ -5,8 +5,15 @@ description = "Add your description here"
 requires-python = ">=3.12"
 dependencies = [
     "k8s-agent-sandbox>=0.5.3",
-    "agent-governance-toolkit[full]",
+    "agent-governance-toolkit-core @ git+https://github.com/microsoft/agent-governance-toolkit@84ae67348705996a3d65e31936afb7d02853f2a0#subdirectory=agent-governance-python/agent-governance-toolkit-core",
 ]
 
 [tool.uv.workspace]
 members = []
+
+[tool.uv]
+# Upstream main asks for agent-control-specification>=0.4.0b0, which is not on PyPI yet
+# (latest is 0.3.1b1). Overridden to the published beta; govern() and the policy engine
+# load and enforce correctly with it (tested), other AGT modules are not exercised.
+prerelease = "allow"
+override-dependencies = ["agent-control-specification>=0.3.1b0"]

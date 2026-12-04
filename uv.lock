@@ -2,49 +2,31 @@ version = 1
 revision = 3
 requires-python = ">=3.12"
 
-[[package]]
-name = "agent-governance-toolkit"
-version = "4.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "click" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/3f/bf/4b0bc84f40d97b61e567dfe94549ab4bdf655d7634ab65fba57266008ab3/agent_governance_toolkit-4.1.0.tar.gz", hash = "sha256:53cc78282029f5d5fd2bb37fd50b441df27d838cf3ecbed557184d4f99b2e951", size = 127414, upload-time = "2026-06-11T02:24:49.385Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b0/94/bccff418f18adab01d3c90d096ac7a78c6fcc85eaf1df0f8c67a6d1aab64/agent_governance_toolkit-4.1.0-py3-none-any.whl", hash = "sha256:47596b2d02119745519294c6e0b08507af4dc25d69fc9c68306972808eb68231", size = 89380, upload-time = "2026-06-11T02:24:50.76Z" },
-]
+[options]
+prerelease-mode = "allow"
 
-[package.optional-dependencies]
-full = [
-    { name = "agent-governance-toolkit-cli" },
-    { name = "agent-governance-toolkit-core" },
-    { name = "agent-governance-toolkit-integrations" },
-    { name = "agent-governance-toolkit-protocols" },
-]
+[manifest]
+overrides = [{ name = "agent-control-specification", specifier = ">=0.3.1b0" }]
 
 [[package]]
-name = "agent-governance-toolkit-cli"
-version = "4.1.0"
+name = "agent-control-specification"
+version = "0.3.1b1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "agent-governance-toolkit-core" },
-    { name = "croniter" },
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-sdk" },
-    { name = "pydantic" },
     { name = "pyyaml" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/6e/41/40ae2a5e014b7473b9310f3eb286250b7795aa513c676afbf75d6d888229/agent_control_specification-0.3.1b1.tar.gz", hash = "sha256:560a717b51bb808984c7fd1391de0890eb68c1c114dbe91d96381c49ec98257e", size = 358205, upload-time = "2026-08-03T17:18:43.381Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/83/a0/fc8cf2e0697ca04360592efc5affec71744780a8a51db5fb9f2ed1defd86/agent_governance_toolkit_cli-4.1.0-py3-none-any.whl", hash = "sha256:aebd4f2fcdaa03860f9877e439c60a9c99b5ec81f21c0e8867f446c84426f3b4", size = 285882, upload-time = "2026-06-11T02:24:39.001Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/96/2f4c6e9045dd08b51c5d904455899741f65ffc3200ee5928737ff969b850/agent_control_specification-0.3.1b1-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:a0eea57016fc4cf3c620d92b81ad8c7b1376aa2865991a561ea6a427cb1451be", size = 3445414, upload-time = "2026-08-03T17:18:44.774Z" },
 ]
 
 [[package]]
 name = "agent-governance-toolkit-core"
-version = "4.1.0"
-source = { registry = "https://pypi.org/simple" }
+version = "5.0.0"
+source = { git = "https://github.com/microsoft/agent-governance-toolkit?subdirectory=agent-governance-python%2Fagent-governance-toolkit-core&rev=84ae67348705996a3d65e31936afb7d02853f2a0#84ae67348705996a3d65e31936afb7d02853f2a0" }
 dependencies = [
+    { name = "agent-control-specification" },
+    { name = "agentrust-trace" },
     { name = "aiohttp" },
     { name = "click" },
     { name = "cryptography" },
@@ -57,45 +39,35 @@ dependencies = [
     { name = "rich" },
     { name = "structlog" },
 ]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e2/39/9cd208a12e431307737893d5289d0290286c7c9084396ee96421fc27d188/agent_governance_toolkit_core-4.1.0-py3-none-any.whl", hash = "sha256:e14a09eceaa88d3f5d572b09643138d95b1d6c349a6e23e5b222f3c0192cec1f", size = 1644668, upload-time = "2026-06-11T02:26:12.073Z" },
-]
-
-[[package]]
-name = "agent-governance-toolkit-integrations"
-version = "4.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "agent-governance-toolkit-core" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b5/a5/6ddd6a5377b26523cab4f56aef5f150e32198ef56fcec61b9a979d647540/agent_governance_toolkit_integrations-4.1.0-py3-none-any.whl", hash = "sha256:62fa898f24672c7f541ef0f79df8e8707349138228c0bf69350a255534bb0f2b", size = 117263, upload-time = "2026-06-11T02:24:54.14Z" },
-]
-
-[[package]]
-name = "agent-governance-toolkit-protocols"
-version = "4.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "agent-governance-toolkit-core" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/26/84/60601769536cfa58533f35d46218fb721311822fb19ca56dd820d279a042/agent_governance_toolkit_protocols-4.1.0-py3-none-any.whl", hash = "sha256:bf98d679d1b95b09c688006fc1f388c6cc3679f1871a9db7664e925df620bb45", size = 18894, upload-time = "2026-06-11T02:24:58.641Z" },
-]
 
 [[package]]
 name = "agent-sandbox"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "agent-governance-toolkit", extra = ["full"] },
+    { name = "agent-governance-toolkit-core" },
     { name = "k8s-agent-sandbox" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-governance-toolkit", extras = ["full"] },
+    { name = "agent-governance-toolkit-core", git = "https://github.com/microsoft/agent-governance-toolkit?subdirectory=agent-governance-python%2Fagent-governance-toolkit-core&rev=84ae67348705996a3d65e31936afb7d02853f2a0" },
     { name = "k8s-agent-sandbox", specifier = ">=0.5.3" },
+]
+
+[[package]]
+name = "agentrust-trace"
+version = "0.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "jsonschema" },
+    { name = "pydantic" },
+    { name = "rfc8785" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/97/1d/41415e430e8ffdcedd4ded1fcbdf04a4874575fb10cc6f7d5d338ae5fad1/agentrust_trace-0.5.1.tar.gz", hash = "sha256:93eb5579a3850c9277d4c669d3800b8d08acf12a86ee26805ebb86ff929bfd78", size = 148261, upload-time = "2026-07-28T18:31:24.824Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/29/255306936da4125be4d8bfb786844b9a121968590918e42025d8b4a47ab1/agentrust_trace-0.5.1-py3-none-any.whl", hash = "sha256:f5ce91d6c99964bb07ff0cfddcd53e4fd111fba97e4666efc75010ae3b79d18a", size = 21926, upload-time = "2026-07-28T18:31:23.438Z" },
 ]
 
 [[package]]
@@ -425,18 +397,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
-]
-
-[[package]]
-name = "croniter"
-version = "6.2.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "python-dateutil" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/37/57/2e2a65aee2a70483cb28e2b7e15a072d00a523207593b44400d4717bb100/croniter-6.2.4.tar.gz", hash = "sha256:fc124f751b1b04805c2a04b061898b436b45ab2320b045e1e052ea895de65189", size = 166267, upload-time = "2026-07-10T09:52:59.955Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/ba/d678e5bd329646ca51d3c92addbc77804e86d21f4b6b6a027218e6abb010/croniter-6.2.4-py3-none-any.whl", hash = "sha256:8ef3d544107a5c05a150a2d78f8bf5a8eb9c5c4d93405a736b824109574e3f4d", size = 46677, upload-time = "2026-07-10T09:52:58.425Z" },
 ]
 
 [[package]]
@@ -851,45 +811,6 @@ wheels = [
 ]
 
 [[package]]
-name = "opentelemetry-api"
-version = "1.44.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/ee/8b/aa9e2d8b8dfa7c946f7dec5d1f8f6ba8eca062f43509a06bdb5ce93d26c0/opentelemetry_api-1.44.0.tar.gz", hash = "sha256:67647e5e9566edcf421166fdf022b3537f818635daa852b289e34604dc6fb33a", size = 72406, upload-time = "2026-07-16T15:25:32.678Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ca/6f/a04e900f465ff3221ccc395522503e2d10e79fa21f2723c8e177aae1e0d1/opentelemetry_api-1.44.0-py3-none-any.whl", hash = "sha256:94b98c893a91b88657eaac1e3ba89618cdb85be6918196705354f34728b2cdef", size = 60018, upload-time = "2026-07-16T15:25:11.657Z" },
-]
-
-[[package]]
-name = "opentelemetry-sdk"
-version = "1.44.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-semantic-conventions" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/5d/77/a6592cbc7c8d9bcc9d6757a9df45e04a7c585e3e6e7a13456da522b21109/opentelemetry_sdk-1.44.0.tar.gz", hash = "sha256:cebe7f65dc12f26ead75c6064de12fd2a9052e5060c0272d402cfa203aae123b", size = 208624, upload-time = "2026-07-16T15:25:46.078Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e7/23/ff077e61886ee020a17ce9c8b6fa11c601c8d8345b09ea24f605445df62a/opentelemetry_sdk-1.44.0-py3-none-any.whl", hash = "sha256:df081c4c6bcfdb1211e3e86140376792643128a25f8d72d1d27675936e7e96ad", size = 137221, upload-time = "2026-07-16T15:25:29.534Z" },
-]
-
-[[package]]
-name = "opentelemetry-semantic-conventions"
-version = "0.65b0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "opentelemetry-api" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/8f/73/0cbdebcb4cf545fdd328da14f5137e37d0770c3f26185e478b0d15d94f50/opentelemetry_semantic_conventions-0.65b0.tar.gz", hash = "sha256:f9b2b81e9d5b64f11bc952075e7e9c7fb0aab075c7fd1c46d597f1b919852d60", size = 148774, upload-time = "2026-07-16T15:25:46.902Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a6/0e/49df70d9b81fb5cbae4bbf2a49d865b09bcbcbc4eb53f5851b1027738d78/opentelemetry_semantic_conventions-0.65b0-py3-none-any.whl", hash = "sha256:1cacde7b0ad306f84c5ef08c3dbe1bbaf20165bba6f8bff43b670e555a086bcb", size = 204645, upload-time = "2026-07-16T15:25:30.688Z" },
-]
-
-[[package]]
 name = "prometheus-client"
 version = "0.26.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1238,6 +1159,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/42/f2/05f29bc3913aea15eb670be136045bf5c5bbf4b99ecb839da9b422bb2c85/requests-oauthlib-2.0.0.tar.gz", hash = "sha256:b3dffaebd884d8cd778494369603a9e7b58d29111bf6b41bdc2dcd87203af4e9", size = 55650, upload-time = "2024-03-22T20:32:29.939Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3b/5d/63d4ae3b9daea098d5d6f5da83984853c1bbacd5dc826764b249fe119d24/requests_oauthlib-2.0.0-py2.py3-none-any.whl", hash = "sha256:7dd8a5c40426b779b0868c404bdef9768deccf22749cde15852df527e6269b36", size = 24179, upload-time = "2024-03-22T20:32:28.055Z" },
+]
+
+[[package]]
+name = "rfc8785"
+version = "0.1.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ef/2f/fa1d2e740c490191b572d33dbca5daa180cb423c24396b856f5886371d8b/rfc8785-0.1.4.tar.gz", hash = "sha256:e545841329fe0eee4f6a3b44e7034343100c12b4ec566dc06ca9735681deb4da", size = 14321, upload-time = "2024-09-27T16:33:31.206Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4d/78/119878110660b2ad709888c8a1614fce7e2fab39080ab960656dc8605bf6/rfc8785-0.1.4-py3-none-any.whl", hash = "sha256:520d690b448ecf0703691c76e1a34a24ddcd4fc5bc41d589cb7c58ec651bcd48", size = 9240, upload-time = "2024-09-27T16:33:29.683Z" },
 ]
 
 [[package]]

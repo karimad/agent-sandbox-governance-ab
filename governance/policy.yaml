@@ -52,6 +52,14 @@ rules:
     action: allow
     description: >
       Same for bash. Any other interpreter is classified disallowed_interpreter
-      and, like every unknown action type, is denied by default. The rules use
-      plain equality because operators such as startswith matched nothing in
-      agent-governance-toolkit 4.1.0 (a deny rule built on them never fired).
+      and, like every unknown action type, is denied by default.
+
+  - name: block-bare-rm
+    condition: "action.type == 'exec_bash' and action.command startswith 'rm'"
+    action: deny
+    description: >
+      Second layer behind the classifier: a bash invocation whose command begins
+      with rm is denied even if the classifier let it through. Needs the
+      and/startswith support that is on AGT main but not in the 4.1.0 release,
+      where such a rule matched nothing. Listed after the allow rules on purpose
+      to show that deny wins regardless of order.
