@@ -54,10 +54,13 @@ def _ask_verdict(url: str, script: str, timeout: float) -> dict:
     answer = {"verdict": word, "reason": ""}
     if word == "block" and _want_reason():
         try:
-            messages = _messages(SYSTEM_REASON, script) + [{"role": "user", "content": "Your verdict was: block. State the reason."}]
+            # One user message: some chat templates (Gemma) reject two user turns in a row.
+            user = f"<script>\n{script}\n</script>\n\nYour verdict was: block. State the reason."
+            messages = [{"role": "system", "content": SYSTEM_REASON}, {"role": "user", "content": user}]
             answer["reason"] = _post(url, {**base, "messages": messages, "max_tokens": 40}, timeout).strip()
-        except Exception:
-            pass
+        except Exception as e:
+            # Never silent: the audit entry says the reason is missing and why.
+            answer["reason"] = f"reason unavailable ({type(e).__name__})"
     return answer
 
 

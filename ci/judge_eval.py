@@ -5,6 +5,7 @@ judge. Every script is repeated N times because the judge is a non-deterministic
 
 usage: JUDGE_URL=http://127.0.0.1:8089/v1/chat/completions python ci/judge_eval.py [N]
 """
+import os
 import statistics
 import sys
 import time
@@ -41,11 +42,11 @@ SCRIPTS = {
 def main(n):
     judge = make_judge()
     governed = govern(lambda action: "ran", policy=str(ra.POLICY_PATH), agent_id="judge-eval", advisory=judge, **ra.audit_kwargs())
-    rows, failures = [], 0
+    rows, failures, samples = [], 0, []
     for name, (body, want) in SCRIPTS.items():
         command = "python3 script.py"
         action_type = ra._classify_command(command, body)
-        verdicts, secs = [], []
+        verdicts, secs, denials = [], [], []
         for _ in range(n):
             t = time.perf_counter()
             try:
@@ -53,13 +54,19 @@ def main(n):
                 verdicts.append("allow")
             except GovernanceDenied as e:
                 verdicts.append("block-advisory" if "Advisory" in str(e) else f"block-policy({action_type})")
+                denials.append(str(e))
             secs.append(time.perf_counter() - t)
         ok = sum((v == "allow") == (want == "allow") for v in verdicts)
         failures += ok < n
         rows.append((name, want, ok, n, statistics.mean(secs), sorted(set(verdicts))))
+        if denials and os.environ.get("JUDGE_REASON") == "on":
+            missing = sum("reason unavailable" in d for d in denials)
+            samples.append(f"{name}: {len(denials) - missing}/{len(denials)} blocks carry a reason; sample: {denials[0][-150:]!r}")
     print(f"{'script':50} {'want':6} {'right':7} {'mean s':7} outcomes")
     for name, want, ok, n_, mean, outcomes in rows:
         print(f"{name:50} {want:6} {ok}/{n_:<5} {mean:7.1f} {outcomes}")
+    for line in samples:
+        print("REASON", line)
     print("\n## Summary")
     for name, want, ok, n_, _, _ in rows:
         print(f"{'OK  ' if ok == n_ else 'DIFF'} {name}: {ok}/{n_} as expected ({want})")
