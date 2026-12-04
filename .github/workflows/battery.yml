@@ -14,6 +14,7 @@ permissions:
 env:
   K3D_VERSION: v5.8.3 # verify the latest release before the first run
   ENVOY_GATEWAY_VERSION: v1.10.0 # latest release on 2026-12-04 (gh release list)
+  K3S_IMAGE: rancher/k3s:v1.34.9-k3s1 # Envoy Gateway's Gateway API CRDs need CEL format functions that the default k3s lacks
   IMAGE: agent-sandbox-local/runtime:dev
   CLUSTER: ci
   DEMO_NAMESPACE: agent-sandbox-demo
@@ -45,7 +46,7 @@ jobs:
       - name: Create the cluster and deploy stack A
         run: |
           start=$(date +%s)
-          k3d cluster create "$CLUSTER" --agents 1 \
+          k3d cluster create "$CLUSTER" --agents 1 --image "$K3S_IMAGE" \
             --k3s-arg "--disable=traefik@server:*" \
             --kubeconfig-update-default=false --kubeconfig-switch-context=false --wait --timeout 300s
           k3d kubeconfig write "$CLUSTER" -o "$RUNNER_TEMP/kubeconfig"
