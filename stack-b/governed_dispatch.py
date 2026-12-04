@@ -20,9 +20,14 @@ def main(task, interpreter, script):
     body = Path(script).read_text(errors="ignore")
     command = f"{interpreter} {Path(script).name}"
     action_type = ra._classify_command(command, body)
-    governed = govern(lambda action: action, policy=str(ra.POLICY_PATH), agent_id="stack-b")
+    governed = govern(
+        lambda action: action,
+        policy=str(ra.POLICY_PATH),
+        agent_id="stack-b",
+        advisory=ra.advisory_from_env(),  # LLM judge when JUDGE_URL is set, as in stack A
+    )
     try:
-        governed(action={"type": action_type, "command": command})
+        governed(action={"type": action_type, "command": command, "script": body})
     except GovernanceDenied as e:
         print(f"DENIED({action_type}): {e}")
         return 0
