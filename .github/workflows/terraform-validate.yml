@@ -33,6 +33,10 @@ jobs:
         working-directory: deploy/terraform/${{ matrix.stack }}
         run: terraform validate
 
+      - name: Plan-level tests with a mocked provider
+        working-directory: deploy/terraform/${{ matrix.stack }}
+        run: terraform test
+
       - name: Resolved provider version
         working-directory: deploy/terraform/${{ matrix.stack }}
         run: terraform providers | tee -a "$GITHUB_STEP_SUMMARY"

@@ -135,6 +135,17 @@ resource "google_container_node_pool" "pools" {
 }
 
 output "cluster_name" { value = google_container_cluster.this.name }
+output "datapath_provider" { value = google_container_cluster.this.datapath_provider }
+output "min_master_version" { value = google_container_cluster.this.min_master_version }
+output "node_pools" {
+  value = {
+    for k, p in google_container_node_pool.pools : k => {
+      machine_type = p.node_config[0].machine_type
+      taint_keys   = [for t in p.node_config[0].taint : t.key]
+      gvisor       = length(p.node_config[0].sandbox_config) > 0
+    }
+  }
+}
 output "node_sa_email" { value = google_service_account.node.email }
 output "workload_pool" { value = "${var.project_id}.svc.id.goog" }
 output "get_credentials" {
