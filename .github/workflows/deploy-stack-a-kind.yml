@@ -12,6 +12,7 @@ env:
   KIND_VERSION: v0.33.0
   KIND_NODE_IMAGE: kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d
   IMAGE: agent-sandbox-local/runtime:dev
+  CPK_VERSION: v0.12.0
 
 jobs:
   deploy:
@@ -35,6 +36,13 @@ jobs:
           kind create cluster --name ci --image "$KIND_NODE_IMAGE" --wait 180s
           kind load docker-image "$IMAGE" --name ci
 
+      - name: Start a LoadBalancer provider (kind has none; k3s has one built in)
+        run: |
+          curl -fsSL "https://github.com/kubernetes-sigs/cloud-provider-kind/releases/download/${CPK_VERSION}/cloud-provider-kind_${CPK_VERSION#v}_linux_amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP" cloud-provider-kind
+          nohup "$RUNNER_TEMP/cloud-provider-kind" > "$RUNNER_TEMP/cpk.log" 2>&1 &
+          sleep 5
+          head -5 "$RUNNER_TEMP/cpk.log"
+
       - name: Install stack A with the install script
         run: |
           start=$(date +%s)
@@ -52,4 +60,7 @@ jobs:
         if: failure()
         run: |
           kubectl get pods -A | grep -vE 'Running|Completed' || true
+          kubectl -n agent-sandbox-system describe gateway sandbox-gateway | tail -30 || true
+          kubectl -n envoy-gateway-system get svc,pods || true
+          tail -20 "$RUNNER_TEMP/cpk.log" || true
           kubectl -n agent-sandbox-system logs deploy/agent-sandbox-controller --tail=40 || true
