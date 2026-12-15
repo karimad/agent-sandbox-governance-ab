@@ -39,7 +39,8 @@ jobs:
       - name: Start a LoadBalancer provider (kind has none; k3s has one built in)
         run: |
           curl -fsSL "https://github.com/kubernetes-sigs/cloud-provider-kind/releases/download/${CPK_VERSION}/cloud-provider-kind_${CPK_VERSION#v}_linux_amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP" cloud-provider-kind
-          nohup "$RUNNER_TEMP/cloud-provider-kind" > "$RUNNER_TEMP/cpk.log" 2>&1 &
+          # Its own Gateway API controller would install CRDs that conflict with Envoy Gateway's, so only use it for LoadBalancers.
+          nohup "$RUNNER_TEMP/cloud-provider-kind" --gateway-channel disabled > "$RUNNER_TEMP/cpk.log" 2>&1 &
           sleep 5
           head -5 "$RUNNER_TEMP/cpk.log"
 
