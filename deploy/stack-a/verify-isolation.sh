@@ -97,6 +97,19 @@ check "control: the sandbox reaches a public address (1.1.1.1:443)" "RESULT CONN
 check "the sandbox cannot reach the API server ClusterIP" "RESULT NO:" "$(await x 'RESULT NO:' sandbox_tcp "$API_IP" 443)"
 check "the sandbox cannot reach another pod IP (router 8081)" "RESULT NO:" "$(sandbox_tcp "$ROUTER_IP" 8081)"
 
+if kubectl get namespace judge >/dev/null 2>&1; then
+  echo "## Judge ingress policy (judge-no-ingress)"
+  JUDGE_URL="http://judge.judge.svc.cluster.local:8080/health"
+  JUDGE_IP="$(kubectl -n judge get svc judge -o jsonpath='{.spec.clusterIP}')"
+  kubectl -n judge delete networkpolicy judge-no-ingress
+  check "control: without the policy a plain pod gets the judge's /health answer" "RESULT HTTP 200" \
+    "$(await x 'RESULT HTTP 200' probe_http "$JUDGE_URL")"
+  kubectl apply -f "$root/k8s/judge.yaml" >/dev/null
+  check "with the policy the same plain pod gets no answer from the judge" "RESULT NO:" \
+    "$(await x 'RESULT NO:' probe_http "$JUDGE_URL")"
+  check "the sandbox gets no TCP connection to the judge ClusterIP $JUDGE_IP:8080" "RESULT NO:" "$(sandbox_tcp "$JUDGE_IP" 8080)"
+fi
+
 echo
 if [ "$fails" -eq 0 ]; then echo "## Summary: isolation proven (every blocked path had a reachable control)"; else echo "## Summary: $fails check(s) differ"; fi
 exit "$fails"

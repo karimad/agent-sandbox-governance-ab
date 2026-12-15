@@ -4,6 +4,11 @@ name: deploy-stack-a-kind
 # gateway and the router NetworkPolicy came up. No LLM and no battery: that is stack-a-battery.
 on:
   workflow_dispatch:
+    inputs:
+      with_judge:
+        description: Also deploy the judge pod (downloads a ~2 GB model) and prove its isolation
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -17,7 +22,7 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +52,8 @@ jobs:
       - name: Install stack A with the install script
         run: |
           start=$(date +%s)
-          CONFIRM_CONTEXT="$(kubectl config current-context)" IMAGE="$IMAGE" deploy/stack-a/install.sh
+          flag=""; [ "${{ inputs.with_judge }}" = "true" ] && flag="--with-judge"
+          CONFIRM_CONTEXT="$(kubectl config current-context)" IMAGE="$IMAGE" deploy/stack-a/install.sh $flag
           echo "install seconds: $(( $(date +%s) - start ))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check the result
