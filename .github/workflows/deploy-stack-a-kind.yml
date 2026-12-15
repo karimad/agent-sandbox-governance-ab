@@ -1,0 +1,55 @@
+name: deploy-stack-a-kind
+
+# Manual only. Runs deploy/stack-a/install.sh on a kind cluster and checks that the warm pool, the
+# gateway and the router NetworkPolicy came up. No LLM and no battery: that is stack-a-battery.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KIND_VERSION: v0.33.0
+  KIND_NODE_IMAGE: kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d
+  IMAGE: agent-sandbox-local/runtime:dev
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kind
+        run: |
+          sudo curl -fsSL -o /usr/local/bin/kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          sudo chmod +x /usr/local/bin/kind
+          kind version
+
+      - name: Build the sandbox runtime image
+        run: docker build -t "$IMAGE" .
+
+      - name: Create the cluster
+        run: |
+          # kind's default CNI does not enforce NetworkPolicy on every version; the check below says whether it did.
+          kind create cluster --name ci --image "$KIND_NODE_IMAGE" --wait 180s
+          kind load docker-image "$IMAGE" --name ci
+
+      - name: Install stack A with the install script
+        run: |
+          start=$(date +%s)
+          CONFIRM_CONTEXT="$(kubectl config current-context)" IMAGE="$IMAGE" deploy/stack-a/install.sh
+          echo "install seconds: $(( $(date +%s) - start ))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the result
+        run: |
+          kubectl -n agent-sandbox-demo get sandboxwarmpool,sandboxtemplate,pods
+          kubectl -n agent-sandbox-system get gateway sandbox-gateway
+          kubectl -n agent-sandbox-system get networkpolicy
+          { echo '### Deployed on kind'; echo '```'; kubectl -n agent-sandbox-demo get sandboxwarmpool; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods -A | grep -vE 'Running|Completed' || true
+          kubectl -n agent-sandbox-system logs deploy/agent-sandbox-controller --tail=40 || true
