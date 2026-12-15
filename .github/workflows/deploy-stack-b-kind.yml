@@ -1,0 +1,72 @@
+name: deploy-stack-b-kind
+
+# Manual only. Runs deploy/stack-b/install.sh kind --with-judge, creates the llm-only Gateway and two
+# tasks, then deploy/stack-b/verify-isolation.sh (a reachable control next to every blocked path).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AX_NS: ax-system
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Install stack B with the install script (kind, with the judge)
+        run: |
+          start=$(date +%s)
+          deploy/stack-b/install.sh kind --with-judge 2>&1 | tee "$RUNNER_TEMP/install.log" | tail -25
+          [ "${PIPESTATUS[0]}" = 0 ]
+          grep -E '^(KUBECONFIG|AX_BIN|TASK_IMAGE)=' "$RUNNER_TEMP/install.log" >> "$GITHUB_ENV"
+          echo "install seconds: $(( $(date +%s) - start ))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the Gateway, a Secret with a random token and two tasks
+        run: |
+          token=$(openssl rand -hex 16)
+          echo "::add-mask::$token"
+          echo "AGENT_TOKEN=$token" >> "$GITHUB_ENV"
+          kubectl -n "$AX_NS" create secret generic agent-token --from-literal=token="$token"
+          kubectl -n "$AX_NS" label secret agent-token ax.io/credential=true
+          sed "s#__TASK_IMAGE__#$TASK_IMAGE#" stack-b/gateway.yaml > "$RUNNER_TEMP/gateway.yaml"
+          kubectl -n "$AX_NS" port-forward svc/ax-server 18080:8080 >/dev/null 2>&1 &
+          for _ in $(seq 1 30); do curl -fs http://127.0.0.1:18080/healthz >/dev/null && break; sleep 1; done
+          cat > "$RUNNER_TEMP/ax.sh" <<'EOS'
+          #!/usr/bin/env bash
+          exec "$AX_BIN" --server http://127.0.0.1:18080 --context kind-ax-e2e -a default "$@"
+          EOS
+          chmod +x "$RUNNER_TEMP/ax.sh"
+          "$RUNNER_TEMP/ax.sh" apply -f "$RUNNER_TEMP/gateway.yaml"
+          "$RUNNER_TEMP/ax.sh" resume task agent
+          "$RUNNER_TEMP/ax.sh" resume task nogateway
+          sleep 20
+          {
+            echo "AX_SH=$RUNNER_TEMP/ax.sh"
+            echo "LLM_CLUSTER_IP=$(kubectl -n $AX_NS get svc llm -o jsonpath='{.spec.clusterIP}')"
+            echo "JUDGE_CLUSTER_IP=$(kubectl -n judge get svc judge -o jsonpath='{.spec.clusterIP}')"
+          } >> "$GITHUB_ENV"
+
+      - name: Prove the isolation (every blocked path paired with a reachable control)
+        run: |
+          chmod +x deploy/stack-b/verify-isolation.sh
+          set +e
+          deploy/stack-b/verify-isolation.sh 2>&1 | tee "$RUNNER_TEMP/isolation.log"
+          rc=${PIPESTATUS[0]}
+          { echo '### Isolation proof (stack B)'; echo '```'; cat "$RUNNER_TEMP/isolation.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods -A | grep -vE 'Running|Completed' || true
+          kubectl -n "$AX_NS" logs deploy/llm --tail=15 2>&1 | cut -c1-200 || true
+          free -m
