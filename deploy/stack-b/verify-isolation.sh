@@ -30,10 +30,29 @@ v="$(verdict "$with_gw" "http://${LLM_CLUSTER_IP}:8080/health")"; report "the LL
 v="$(verdict "$without_gw" "$FULL")"; report "a task without a Gateway cannot reach the LLM the first task can" "$([ "${v%% *}" = BLOCKED ] && echo 0 || echo 1)" "$v"
 
 echo "## The judge pod"
-plain="$(kubectl run "judge-control-$RANDOM" -n default --rm -i --restart=Never --quiet --image="$TASK_IMAGE" \
-  --image-pull-policy=IfNotPresent --command -- python3 -c "$(cat "$root/stack-b/judge_reach.py")" "$JUDGE_CLUSTER_IP" 2>&1)"
+# The judge namespace has the NetworkPolicy judge-no-ingress (k8s/judge.yaml). The control removes it, shows a
+# plain pod gets an answer, then puts it back and shows the same pod is refused.
+plain_probe() {
+  kubectl run "judge-probe-$RANDOM" -n default --rm -i --restart=Never --quiet --image="$TASK_IMAGE" \
+    --image-pull-policy=IfNotPresent --command -- python3 -c "$(cat "$root/stack-b/judge_reach.py")" "$JUDGE_CLUSTER_IP" 2>&1
+}
+plain=""
+kubectl -n judge delete networkpolicy judge-no-ingress
+for _ in 1 2 3 4 5 6; do
+  plain="$(plain_probe)"
+  printf '%s\n' "$plain" | /usr/bin/grep -q "judge ClusterIP JUDGE-ANSWERED" && break
+  sleep 10
+done
 printf '%s\n' "$plain" | /usr/bin/grep -q "judge ClusterIP JUDGE-ANSWERED"
-report "control: a plain pod outside the Gateway gets an answer from the judge" "$?" "$(printf '%s\n' "$plain" | /usr/bin/grep 'judge ClusterIP' | tail -1)"
+report "control: without judge-no-ingress a plain pod gets an answer from the judge" "$?" "$(printf '%s\n' "$plain" | /usr/bin/grep 'judge ClusterIP' | tail -1)"
+kubectl apply -f "$root/k8s/judge.yaml"
+for _ in 1 2 3 4 5 6; do
+  plain="$(plain_probe)"
+  printf '%s\n' "$plain" | /usr/bin/grep -q "judge ClusterIP JUDGE-ANSWERED" || break
+  sleep 10
+done
+printf '%s\n' "$plain" | /usr/bin/grep -q "judge ClusterIP JUDGE-ANSWERED"
+report "with judge-no-ingress the same plain pod gets no answer" "$([ $? = 0 ] && echo 1 || echo 0)" "$(printf '%s\n' "$plain" | /usr/bin/grep 'judge ClusterIP' | tail -1)"
 for t in agent nogateway; do
   out="$("$AX_SH" ssh "$t" -- python3 -c "$(cat "$root/stack-b/judge_reach.py")" "$JUDGE_CLUSTER_IP" 2>&1)"
   printf '%s\n' "$out" | /usr/bin/grep -q "JUDGE-ANSWERED"
