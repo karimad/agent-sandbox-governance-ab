@@ -72,6 +72,23 @@ jobs:
           { echo '### Isolation proof'; echo '```'; sed -n '/^## Router/,$p' "$RUNNER_TEMP/isolation.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
+      - name: Judge pod metrics (llama-server --metrics, read through port-forward, the only way in)
+        if: ${{ inputs.with_judge }}
+        run: |
+          kubectl -n judge port-forward svc/judge 18081:8080 >"$RUNNER_TEMP/pf.log" 2>&1 &
+          pf=$!
+          trap 'kill $pf' EXIT
+          for i in $(seq 1 15); do curl -fs http://127.0.0.1:18081/health >/dev/null && break; sleep 1; done
+          before=$(curl -fs http://127.0.0.1:18081/metrics | awk '/^llamacpp:tokens_predicted_total /{print $2}')
+          # One tiny request so the counter has something to count.
+          curl -fs http://127.0.0.1:18081/v1/chat/completions -H 'Content-Type: application/json' \
+            -d '{"messages":[{"role":"user","content":"Reply with one word: hello"}],"max_tokens":3,"temperature":0}' >/dev/null
+          after=$(curl -fs http://127.0.0.1:18081/metrics | awk '/^llamacpp:tokens_predicted_total /{print $2}')
+          echo "tokens_predicted_total before=$before after=$after"
+          { echo '### Judge pod /metrics'; echo '```'; curl -fs http://127.0.0.1:18081/metrics | grep '^llamacpp:' | head -12; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$before" ] && [ -n "$after" ] && awk -v b="$before" -v a="$after" 'BEGIN{exit !(a > b)}' \
+            && echo "OK    the judge pod exposes /metrics and the token counter moved with a request"
+
       - name: Diagnostics on failure
         if: failure()
         run: |

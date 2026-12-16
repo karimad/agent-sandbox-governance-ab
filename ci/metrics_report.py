@@ -6,7 +6,7 @@ usage: python ci/metrics_report.py metrics.json [report.html]
 Exit code 1 when a consistency check fails, so a counter that silently stopped counting fails CI:
   - every judge call is counted once, as a verdict or as a fail-closed error
   - every governed call is counted once, as allow or deny
-  - every judge fail-closed error shows up as a judge denial (on_error is block)
+  - judge denials equal block verdicts plus fail-closed errors (on_error is block), so none is lost or double counted
 """
 import html
 import json
@@ -39,8 +39,9 @@ def checks(data: dict) -> list:
     return [
         ("every judge call is a verdict or a fail-closed error", judge_calls == verdicts + failed, f"{judge_calls} calls = {verdicts} verdicts + {failed} fail-closed"),
         ("every governed call is an allow or a deny", decisions == len(s.get("governed_call_seconds", [])), f"{decisions} decisions, {len(s.get('governed_call_seconds', []))} timed calls"),
-        ("every judge fail-closed error is a judge denial", total(c, "decisions_total", source="judge", outcome="deny") >= failed,
-         f"{total(c, 'decisions_total', source='judge', outcome='deny')} judge denials >= {failed} fail-closed"),
+        ("every judge denial is a block verdict or a fail-closed error, and the reverse",
+         total(c, "decisions_total", source="judge", outcome="deny") == total(c, "judge_verdicts_total", verdict="block") + failed,
+         f"{total(c, 'decisions_total', source='judge', outcome='deny')} judge denials = {total(c, 'judge_verdicts_total', verdict='block')} block verdicts + {failed} fail-closed"),
     ]
 
 

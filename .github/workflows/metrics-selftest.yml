@@ -1,0 +1,25 @@
+name: metrics-selftest
+
+# Manual only. No model and no cluster: a fake judge makes the real govern() path allow, block, fail
+# closed and fail the reason call, and the job asserts the exact counters (ci/metrics_selftest.py).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Run the self-test
+        run: |
+          uv sync -q
+          set +e
+          uv run --no-sync python -W ignore ci/metrics_selftest.py 2>&1 | grep -v '^WARNING' | tee "$RUNNER_TEMP/selftest.log"
+          rc=${PIPESTATUS[0]}
+          { echo '### metrics self-test'; echo '```'; cat "$RUNNER_TEMP/selftest.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
