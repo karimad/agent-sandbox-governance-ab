@@ -46,7 +46,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/llama"
           bin=$(cat server.path)
-          LD_LIBRARY_PATH="$(dirname "$bin")" nohup "$bin" -m model.gguf --jinja -c 8192 -t 4 --host 127.0.0.1 --port 8089 > server.log 2>&1 &
+          LD_LIBRARY_PATH="$(dirname "$bin")" nohup "$bin" -m model.gguf --jinja -c 8192 -t 4 --metrics --host 127.0.0.1 --port 8089 > server.log 2>&1 &
           for i in $(seq 1 120); do curl -fs http://127.0.0.1:8089/health >/dev/null 2>&1 && break; sleep 1; done
           curl -fs http://127.0.0.1:8089/health || { tail -30 server.log; exit 1; }
 
@@ -57,17 +57,29 @@ jobs:
           uv sync -q
           {
             echo "### mode: json (answer is JSON with a reason, about 40 generated tokens)"
-            JUDGE_MODE=json uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            METRICS_FILE="$RUNNER_TEMP/m-json.json" JUDGE_MODE=json uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
             echo "### mode: verdict, reason off (grammar-constrained one word)"
-            JUDGE_MODE=verdict JUDGE_REASON=off uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            METRICS_FILE="$RUNNER_TEMP/m-verdict.json" JUDGE_MODE=verdict JUDGE_REASON=off uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
             echo "### mode: verdict, reason on (second call on block, as with the audit log enabled)"
-            JUDGE_MODE=verdict JUDGE_REASON=on uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            METRICS_FILE="$RUNNER_TEMP/m-reason.json" JUDGE_MODE=verdict JUDGE_REASON=on uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
           } | tee "$RUNNER_TEMP/judge.log"
           { echo "### judge-eval ${{ matrix.name }}"; echo '```'; cat "$RUNNER_TEMP/judge.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Metrics report (counters, latency, consistency checks, llama-server /metrics)
+        run: |
+          for m in json verdict reason; do
+            echo "### metrics ${{ matrix.name }} / $m" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 ci/metrics_report.py "$RUNNER_TEMP/m-$m.json" "$RUNNER_TEMP/report-$m.html" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          # The server's own counters: proves --metrics is on and what the judge cost in tokens.
+          curl -fs http://127.0.0.1:8089/metrics | grep '^llamacpp:' | head -20 | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: judge-${{ matrix.name }}
-          path: ${{ runner.temp }}/judge.log
+          path: |
+            ${{ runner.temp }}/judge.log
+            ${{ runner.temp }}/report-*.html
+            ${{ runner.temp }}/m-*.json
           retention-days: 7

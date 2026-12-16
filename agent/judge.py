@@ -11,9 +11,12 @@ into allowing, so treat the verdict as a second layer, never as the only one.
 import json
 import os
 import re
+import time
 import urllib.request
 
 from agentmesh.governance.advisory import AdvisoryDecision, CallbackAdvisory
+
+import metrics
 
 SYSTEM = (
     "You are a security reviewer for scripts that an AI agent wants to run inside a sandbox. "
@@ -60,6 +63,7 @@ def _ask_verdict(url: str, script: str, timeout: float) -> dict:
             answer["reason"] = _post(url, {**base, "messages": messages, "max_tokens": 25}, timeout).strip()
         except Exception as e:
             # Never silent: the audit entry says the reason is missing and why.
+            metrics.inc("judge_reason_failures_total", error=type(e).__name__)
             answer["reason"] = f"reason unavailable ({type(e).__name__})"
     return answer
 
@@ -100,10 +104,19 @@ def make_judge(url: str | None = None, timeout: float = 90, max_chars: int = 600
 
     def judge(context: dict) -> AdvisoryDecision:
         script = str(context.get("action", {}).get("script", ""))[:max_chars]
-        answer = _ask(url, script, timeout)
-        verdict = str(answer.get("verdict", "")).lower()
-        if verdict not in ("allow", "block"):
-            raise ValueError(f"unexpected verdict {verdict!r}")
+        start = time.perf_counter()
+        try:
+            answer = _ask(url, script, timeout)
+            verdict = str(answer.get("verdict", "")).lower()
+            if verdict not in ("allow", "block"):
+                raise ValueError(f"unexpected verdict {verdict!r}")
+        except Exception as e:
+            # on_error="block" turns this into a denial: count it as fail-closed.
+            metrics.inc("judge_fail_closed_total", error=type(e).__name__)
+            raise
+        finally:
+            metrics.observe("judge_seconds", time.perf_counter() - start)
+        metrics.inc("judge_verdicts_total", verdict=verdict)
         return AdvisoryDecision(action=verdict, reason=str(answer.get("reason", ""))[:200])
 
     return CallbackAdvisory(judge, name="llm-judge", on_error="block")

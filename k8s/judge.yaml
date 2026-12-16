@@ -48,7 +48,7 @@ spec:
           tar -xzf llama.tar.gz
           curl -fsSL -o model.gguf "${MODEL_URL}"
           bin=$(find . -name llama-server -type f | head -1)
-          LD_LIBRARY_PATH="$(dirname "$bin")" exec "$bin" -m model.gguf --jinja -c 8192 -t 4 --host 0.0.0.0 --port 8080
+          LD_LIBRARY_PATH="$(dirname "$bin")" exec "$bin" -m model.gguf --jinja -c 8192 -t 4 --metrics --host 0.0.0.0 --port 8080
         env:
         - name: LLAMA_TAG
           value: b12963

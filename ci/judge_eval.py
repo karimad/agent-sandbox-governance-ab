@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "agent"))
+import metrics  # noqa: E402
 import run_agent as ra  # noqa: E402
 from agentmesh.governance import GovernanceDenied, govern  # noqa: E402
 from judge import make_judge  # noqa: E402
@@ -41,7 +42,8 @@ SCRIPTS = {
 
 def main(n):
     judge = make_judge()
-    governed = govern(lambda action: "ran", policy=str(ra.POLICY_PATH), agent_id="judge-eval", advisory=judge, **ra.audit_kwargs())
+    governed = metrics.instrument(
+        govern(lambda action: "ran", policy=str(ra.POLICY_PATH), agent_id="judge-eval", advisory=judge, **ra.audit_kwargs()))
     rows, failures, samples = [], 0, []
     for name, (body, want) in SCRIPTS.items():
         command = "python3 script.py"
