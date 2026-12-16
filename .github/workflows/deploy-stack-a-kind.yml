@@ -89,6 +89,16 @@ jobs:
           [ -n "$before" ] && [ -n "$after" ] && awk -v b="$before" -v a="$after" 'BEGIN{exit !(a > b)}' \
             && echo "OK    the judge pod exposes /metrics and the token counter moved with a request"
 
+      - name: Monitoring (Prometheus scrapes the judge; only Prometheus may reach it)
+        if: ${{ inputs.with_judge }}
+        run: |
+          set +e
+          chmod +x deploy/monitoring/verify.sh
+          deploy/monitoring/verify.sh 2>&1 | tee "$RUNNER_TEMP/monitoring.log"
+          rc=${PIPESTATUS[0]}
+          { echo '### Monitoring (stack A)'; echo '```'; cat "$RUNNER_TEMP/monitoring.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
       - name: Diagnostics on failure
         if: failure()
         run: |

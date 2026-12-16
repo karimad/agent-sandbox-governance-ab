@@ -1,0 +1,73 @@
+# A minimal Prometheus that scrapes the judge pod (llama-server --metrics, llamacpp:* series).
+# The judge and the LLM are the only long-running pods here; the agent is a batch process, so its
+# counters go to a JSON file (agent/metrics.py), not to a scrape target.
+# Apply deploy/monitoring/judge-allow-prometheus.yaml as well: judge-no-ingress blocks every pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+    scrape_configs:
+    - job_name: judge
+      metrics_path: /metrics
+      static_configs:
+      - targets: ["judge.judge.svc.cluster.local:8080"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  selector:
+    app: prometheus
+  ports:
+  - port: 9090
+    targetPort: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: prometheus
+        image: quay.io/prometheus/prometheus:v3.17.0
+        args:
+        - --config.file=/etc/prometheus/prometheus.yml
+        - --storage.tsdb.path=/tmp/prometheus
+        - --storage.tsdb.retention.time=2h
+        ports:
+        - containerPort: 9090
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: 9090
+          periodSeconds: 3
+        volumeMounts:
+        - name: config
+          mountPath: /etc/prometheus
+      volumes:
+      - name: config
+        configMap:
+          name: prometheus-config

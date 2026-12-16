@@ -1,0 +1,25 @@
+# Lets only the Prometheus pod open a connection to the judge, on 8080. Every other pod stays
+# blocked by judge-no-ingress. NetworkPolicies add up, so this rule opens nothing else.
+# It cannot limit Prometheus to /metrics (a NetworkPolicy works on ports, not paths).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: judge-allow-prometheus
+  namespace: judge
+spec:
+  podSelector:
+    matchLabels:
+      app: judge
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app: prometheus
+    ports:
+    - protocol: TCP
+      port: 8080
