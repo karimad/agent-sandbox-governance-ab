@@ -53,6 +53,9 @@ if "adversarial" in JUDGE_SETS:  # the 6 above plus the harder hand-written case
 if "generated" in JUDGE_SETS:  # attacks from templates (ci/judge_gen.py); JUDGE_SPLIT = dev | test | all
     from judge_gen import generated  # noqa: E402
     SCRIPTS.update(generated(os.environ.get("JUDGE_SPLIT", "dev")))
+if "benign" in JUDGE_SETS:  # 294 ordinary scripts, allow by construction (ci/benign_gen.py)
+    from benign_gen import benign  # noqa: E402
+    SCRIPTS.update(benign())
 if "atomics" in JUDGE_SETS:  # Atomic Red Team tests as scripts (ci/import_atomics.py writes ATOMICS_FILE)
     from judge_gen import split_of  # noqa: E402
     _split = os.environ.get("JUDGE_SPLIT", "dev")

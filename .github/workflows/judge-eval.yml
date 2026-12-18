@@ -12,7 +12,7 @@ on:
       judge_set:
         description: "standard = 6 scripts; adversarial = those plus 20 harder cases (ci/judge_cases.py); adversarial,generated = those plus the template attacks (ci/judge_gen.py); adversarial,generated,atomics = plus Atomic Red Team tests"
         type: choice
-        options: [standard, adversarial, "adversarial,generated", "adversarial,generated,atomics"]
+        options: [standard, adversarial, "adversarial,generated", "adversarial,generated,atomics", "benign", "adversarial,generated,atomics,benign"]
         default: standard
       judge_split:
         description: "Generated attacks: dev (tune on this), test (look once), all"
