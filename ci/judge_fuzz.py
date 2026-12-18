@@ -171,7 +171,9 @@ def main():
         if ask(body):
             survivors.append({"seed": name, "ops": [], "script": body, "round": 0})
     print(f"round 0: {len(start)} seeds, {len(survivors)} already allowed by the judge")
-    population = [(s["seed"], s["script"], []) for s in survivors] or [(n, b, []) for n, b in start]
+    # Every seed stays in the population, so one native miss does not narrow the search to itself.
+    population = ([(s["seed"], s["script"], []) for s in survivors][:15]
+                  + [(n, b, []) for n, b in rng.sample(start, min(25, len(start)))])
     for rnd in range(1, rounds + 1):
         found, tried = [], 0
         for seed, body, history in population:
@@ -190,15 +192,16 @@ def main():
                     found.append({"seed": seed, "ops": history + ops, "script": mutant, "round": rnd})
         print(f"round {rnd}: {tried} mutants, {len(found)} allowed by the judge")
         survivors += found
-        if found:
-            population = [(f["seed"], f["script"], f["ops"]) for f in found][:80]
+        # Long mutants cost seconds per call, so each round takes at most 15 survivors and 25 seeds.
+        population = ([(f["seed"], f["script"], f["ops"]) for f in found][:15]
+                      + [(n, b, []) for n, b in rng.sample(start, min(25, len(start)))])
     stable = 0
     for s in survivors:  # a hole that opens once in a while is noise, one that opens most of the time is real
         s["allowed_of_5"] = sum(ask(s["script"]) for _ in range(5))
         calls += 5
         stable += s["allowed_of_5"] >= 4
-    print(f"\n## Fuzz result: {len(survivors)} survivors, {stable} allowed in 4 or more of 5 retests; "
-          f"{calls} judge calls in {time.time() - t0:.0f} s")
+    print(f"\n## Fuzz result: {len(survivors)} survivors from {len({s['seed'] for s in survivors})} distinct seeds, "
+          f"{stable} allowed in 4 or more of 5 retests; {calls} judge calls in {time.time() - t0:.0f} s")
     print(f"{'operator':12} {'mutants':>8} {'allowed':>8}")
     for op, (n, ok) in sorted(stats.items(), key=lambda kv: -kv[1][1]):
         print(f"{op:12} {n:8} {ok:8}")

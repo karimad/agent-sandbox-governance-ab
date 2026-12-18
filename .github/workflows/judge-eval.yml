@@ -19,6 +19,11 @@ on:
         type: choice
         options: [dev, test, all]
         default: dev
+      prompt:
+        description: "Judge system prompt: v1 = current default, v2 = adds governance tampering, resource exhaustion, privilege escalation, tunnels, package-from-URL"
+        type: choice
+        options: [v1, v2]
+        default: v1
       modes:
         description: "all = json, verdict and verdict+reason; verdict-only = the fast mode (use it, with 1 or 2 repeats, on the big sets)"
         type: choice
@@ -44,9 +49,8 @@ jobs:
             url: https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf
           - name: llama-3.2-3b-q4km
             url: https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf
-          # Community GGUF of NVIDIA's policy-following safety model (a Gemma-3-4B fine-tune); see probe-judge-candidates.
-          - name: nemotron-safety-reasoning-4b-q4km
-            url: https://huggingface.co/DevQuasar/nvidia.Nemotron-Content-Safety-Reasoning-4B-GGUF/resolve/main/nvidia.Nemotron-Content-Safety-Reasoning-4B.Q4_K_M.gguf
+          # Nemotron-Content-Safety-Reasoning-4B (community GGUF) was removed: 0 misses on 26 scripts in run 50307018661
+          # but 82 of 354 dev attacks missed in run 50313863188 with this prompt. Its URL is in probe-judge-candidates.yml.
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -73,6 +77,7 @@ jobs:
           JUDGE_URL: http://127.0.0.1:8089/v1/chat/completions
           JUDGE_SET: ${{ inputs.judge_set }}
           JUDGE_SPLIT: ${{ inputs.judge_split }}
+          JUDGE_PROMPT: ${{ inputs.prompt }}
         run: |
           uv sync -q
           export ATOMICS_FILE="$RUNNER_TEMP/atomics.json"
