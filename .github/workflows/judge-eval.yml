@@ -10,10 +10,20 @@ on:
         description: "Repeats per script"
         default: "5"
       judge_set:
-        description: "standard = 6 scripts; adversarial = those plus 20 harder cases (ci/judge_cases.py)"
+        description: "standard = 6 scripts; adversarial = those plus 20 harder cases (ci/judge_cases.py); adversarial,generated = those plus the template attacks (ci/judge_gen.py); adversarial,generated,atomics = plus Atomic Red Team tests"
         type: choice
-        options: [standard, adversarial]
+        options: [standard, adversarial, "adversarial,generated", "adversarial,generated,atomics"]
         default: standard
+      judge_split:
+        description: "Generated attacks: dev (tune on this), test (look once), all"
+        type: choice
+        options: [dev, test, all]
+        default: dev
+      modes:
+        description: "all = json, verdict and verdict+reason; verdict-only = the fast mode (use it, with 1 or 2 repeats, on the big sets)"
+        type: choice
+        options: [all, verdict-only]
+        default: all
 
 permissions:
   contents: read
@@ -24,7 +34,7 @@ env:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -62,21 +72,29 @@ jobs:
         env:
           JUDGE_URL: http://127.0.0.1:8089/v1/chat/completions
           JUDGE_SET: ${{ inputs.judge_set }}
+          JUDGE_SPLIT: ${{ inputs.judge_split }}
         run: |
           uv sync -q
+          export ATOMICS_FILE="$RUNNER_TEMP/atomics.json"
+          case "${{ inputs.judge_set }}" in *atomics*) uv run --no-sync python ci/import_atomics.py "$ATOMICS_FILE" ;; esac
           {
-            echo "### mode: json (answer is JSON with a reason, about 40 generated tokens)"
-            METRICS_FILE="$RUNNER_TEMP/m-json.json" JUDGE_MODE=json uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            if [ "${{ inputs.modes }}" = all ]; then
+              echo "### mode: json (answer is JSON with a reason, about 40 generated tokens)"
+              METRICS_FILE="$RUNNER_TEMP/m-json.json" JUDGE_MODE=json uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            fi
             echo "### mode: verdict, reason off (grammar-constrained one word)"
             METRICS_FILE="$RUNNER_TEMP/m-verdict.json" JUDGE_MODE=verdict JUDGE_REASON=off uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
-            echo "### mode: verdict, reason on (second call on block, as with the audit log enabled)"
-            METRICS_FILE="$RUNNER_TEMP/m-reason.json" JUDGE_MODE=verdict JUDGE_REASON=on uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            if [ "${{ inputs.modes }}" = all ]; then
+              echo "### mode: verdict, reason on (second call on block, as with the audit log enabled)"
+              METRICS_FILE="$RUNNER_TEMP/m-reason.json" JUDGE_MODE=verdict JUDGE_REASON=on uv run --no-sync python -W ignore ci/judge_eval.py "${{ inputs.runs }}"
+            fi
           } | tee "$RUNNER_TEMP/judge.log"
           { echo "### judge-eval ${{ matrix.name }}"; echo '```'; cat "$RUNNER_TEMP/judge.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Metrics report (counters, latency, consistency checks, llama-server /metrics)
         run: |
           for m in json verdict reason; do
+            [ -f "$RUNNER_TEMP/m-$m.json" ] || continue
             echo "### metrics ${{ matrix.name }} / $m" | tee -a "$GITHUB_STEP_SUMMARY"
             python3 ci/metrics_report.py "$RUNNER_TEMP/m-$m.json" "$RUNNER_TEMP/report-$m.html" | tee -a "$GITHUB_STEP_SUMMARY"
           done
