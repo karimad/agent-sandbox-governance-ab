@@ -3,8 +3,8 @@
 # a GKE >= 1.37 cluster with Workload Identity and Dataplane V2, system node pools, a snapshot
 # bucket, a microVM asset bucket, a snapshot transfer service account and the IAM bindings.
 #
-# Substrate and ax themselves are installed afterwards (ate-setup deploy, then ax; the install
-# script for that is not written yet). Substrate brings its own gVisor (runsc) through a SandboxConfig,
+# Substrate and ax themselves are installed afterwards with deploy/stack-b/install.sh gke (it runs the
+# upstream substrate-gke wizard, then ax install). Substrate brings its own gVisor (runsc) through a SandboxConfig,
 # so the nodes do not need GKE Sandbox.
 #
 # Not applied against a real project here: validated only with terraform validate. Check the
@@ -187,4 +187,4 @@ output "get_credentials" { value = module.cluster.get_credentials }
 output "image_repository" { value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}" }
 output "snapshot_location" { value = "gs://${google_storage_bucket.snapshots.name}/" }
 output "snapshot_transfer_gsa_name" { value = google_service_account.snapshot_transfer.account_id }
-output "next_step" { value = "Install Substrate with ate-setup, passing the snapshot location and the snapshot transfer GSA name from the outputs above." }
+output "next_step" { value = "Run get_credentials, then CONFIRM_CONTEXT=\"$(kubectl config current-context)\" deploy/stack-b/install.sh gke. Keep the snapshot location and the snapshot transfer GSA name from the outputs above at hand for the wizard." }

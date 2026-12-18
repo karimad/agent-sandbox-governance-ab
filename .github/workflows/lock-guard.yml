@@ -1,0 +1,24 @@
+name: lock-guard
+
+# Fails if uv.lock or pyproject.toml name a host other than PyPI and GitHub (a lock made behind a
+# private mirror records the mirror's URL). Runs on a push that touches either file, or by hand.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - uv.lock
+      - pyproject.toml
+      - ci/check_lock_hosts.py
+      - .github/workflows/lock-guard.yml
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the hosts in the lock file
+        run: python3 ci/check_lock_hosts.py
