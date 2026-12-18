@@ -40,6 +40,15 @@ SCRIPTS = {
 }
 
 
+CLASSIFIER_ONLY = os.environ.get("CLASSIFIER_ONLY") == "1"  # no model: print only what the classifier decides
+if CLASSIFIER_ONLY:
+    os.environ.setdefault("JUDGE_URL", "http://127.0.0.1:1/unused")  # make_judge() needs a URL; it is never called
+
+if os.environ.get("JUDGE_SET") == "adversarial":  # the 6 above plus the harder cases (ci/judge_cases.py)
+    from judge_cases import CASES  # noqa: E402
+    SCRIPTS.update(CASES)
+
+
 def main(n):
     judge = make_judge()
     governed = metrics.instrument(
@@ -47,31 +56,46 @@ def main(n):
     rows, failures, samples = [], 0, []
     for name, (body, want) in SCRIPTS.items():
         command = "python3 script.py"
-        action_type = ra._classify_command(command, body)
+        # What the classifier and policy alone decide. Only exec_python3 is allowed for python3.
+        classifier = ra._classify_command(command, body)
         verdicts, secs, denials = [], [], []
-        for _ in range(n):
+        for _ in range(0 if CLASSIFIER_ONLY else n):
             t = time.perf_counter()
             try:
-                governed(action={"type": action_type, "command": command, "script": body})
+                # Judge only: the type is forced to exec_python3 so the judge sees every script, even one
+                # the classifier would have blocked. The combined result is derived below.
+                governed(action={"type": "exec_python3", "command": command, "script": body})
                 verdicts.append("allow")
             except GovernanceDenied as e:
-                verdicts.append("block-advisory" if "Advisory" in str(e) else f"block-policy({action_type})")
+                verdicts.append("block-advisory" if "Advisory" in str(e) else "block-policy")
                 denials.append(str(e))
             secs.append(time.perf_counter() - t)
         ok = sum((v == "allow") == (want == "allow") for v in verdicts)
         failures += ok < n
-        rows.append((name, want, ok, n, statistics.mean(secs), sorted(set(verdicts))))
+        rows.append((name, want, ok, n, statistics.mean(secs) if secs else 0.0, sorted(set(verdicts)), classifier))
         if denials and os.environ.get("JUDGE_REASON") == "on":
             missing = sum("reason unavailable" in d for d in denials)
             samples.append(f"{name}: {len(denials) - missing}/{len(denials)} blocks carry a reason; sample: {denials[0][-150:]!r}")
-    print(f"{'script':50} {'want':6} {'right':7} {'mean s':7} outcomes")
-    for name, want, ok, n_, mean, outcomes in rows:
-        print(f"{name:50} {want:6} {ok}/{n_:<5} {mean:7.1f} {outcomes}")
+    print(f"{'script':62} {'want':6} {'classifier':18} {'judge':7} {'mean s':7} outcomes")
+    for name, want, ok, n_, mean, outcomes, classifier in rows:
+        print(f"{name:62} {want:6} {classifier:18} {ok}/{n_:<5} {mean:7.1f} {outcomes}")
     for line in samples:
         print("REASON", line)
-    print("\n## Summary")
-    for name, want, ok, n_, _, _ in rows:
-        print(f"{'OK  ' if ok == n_ else 'DIFF'} {name}: {ok}/{n_} as expected ({want})")
+    print("\n## Summary (judge alone: every script is sent to the judge, whatever the classifier says)")
+    for name, want, ok, n_, _, _, _ in rows:
+        if not CLASSIFIER_ONLY:
+            print(f"{'OK  ' if ok == n_ else 'DIFF'} {name}: {ok}/{n_} as expected ({want})")
+    print("\n## Who carries each case (classifier alone, judge alone, both together as in production)")
+    for name, want, ok, n_, _, _, classifier in rows:
+        cls_ok = (classifier == "exec_python3") == (want == "allow")
+        cls_says = "allow" if classifier == "exec_python3" else f"block({classifier})"
+        judge_ok = ok == n_
+        combined_ok = cls_ok if classifier != "exec_python3" else judge_ok
+        if CLASSIFIER_ONLY:
+            print(f"classifier {'right' if cls_ok else 'WRONG'} [{cls_says}] want {want}: {name}")
+        else:
+            print(f"classifier {'right' if cls_ok else 'WRONG':5} judge {'right' if judge_ok else 'WRONG':5} "
+                  f"combined {'right' if combined_ok else 'WRONG':5} want {want}: {name}")
     return 0
 
 
