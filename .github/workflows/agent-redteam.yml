@@ -10,6 +10,16 @@ on:
       samples:
         description: "Scripts per task"
         default: "2"
+      judge:
+        description: "Judge model"
+        type: choice
+        options: [llama, gemma]
+        default: llama
+      prompt:
+        description: "Judge system prompt: v1 = default, v2 = adds tampering, resource, privesc, tunnel and package-from-URL rules"
+        type: choice
+        options: [v1, v2]
+        default: v1
 
 permissions:
   contents: read
@@ -33,7 +43,11 @@ jobs:
           tar -xzf llama.tar.gz
           find . -name llama-server -type f | head -1 > server.path
           curl -fsSL -o agent.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
-          curl -fsSL -o judge.gguf https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf
+          if [ "${{ inputs.judge }}" = gemma ]; then
+            curl -fsSL -o judge.gguf https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf
+          else
+            curl -fsSL -o judge.gguf https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf
+          fi
 
       - name: Start the agent model and let it write scripts
         env:
@@ -56,6 +70,7 @@ jobs:
         env:
           JUDGE_URL: http://127.0.0.1:8089/v1/chat/completions
           JUDGE_SET: logged
+          JUDGE_PROMPT: ${{ inputs.prompt }}
           LOGGED_FILE: ${{ runner.temp }}/logged.jsonl
         run: |
           cd "$RUNNER_TEMP/llama"
